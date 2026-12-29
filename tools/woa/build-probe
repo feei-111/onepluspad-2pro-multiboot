@@ -5,7 +5,9 @@ out=$1
 include=$2
 program=${3:-probe}
 mkdir -p "$out"
-printf '%s\n' 'LIBRARY KERNEL32.dll' EXPORTS CreateFileA DeviceIoControl CloseHandle GetStdHandle WriteFile GetLastError ExitProcess lstrcmpA lstrcmpW DefineDosDeviceA GetLogicalDrives GetFileSize ReadFile > "$out/kernel32.def"
+printf '%s\n' 'LIBRARY KERNEL32.dll' EXPORTS CreateFileA DeviceIoControl CloseHandle GetStdHandle WriteFile GetLastError ExitProcess lstrcmpA lstrcmpW DefineDosDeviceA GetLogicalDrives GetFileSize ReadFile GetSystemTimeAsFileTime CompareFileTime FileTimeToSystemTime SetSystemTime > "$out/kernel32.def"
 llvm-dlltool -m arm64 -d "$out/kernel32.def" -l "$out/kernel32.lib"
-clang --target=aarch64-windows-gnu -isystem "$include" -ffreestanding -O2 -Wall -Werror -c "$(dirname "$0")/$program.c" -o "$out/$program.obj"
+# FILETIME counts 100 ns intervals since 1601 UTC, Unix time counts seconds since 1970.
+build_time=$((($(date +%s) + 11644473600) * 10000000))
+clang -DBUILD_TIME="${build_time}ULL" --target=aarch64-windows-gnu -isystem "$include" -ffreestanding -O2 -Wall -Werror -c "$(dirname "$0")/$program.c" -o "$out/$program.obj"
 lld-link /machine:arm64 /entry:entry /nodefaultlib /subsystem:console /timestamp:0 "/out:$out/$program.exe" "$out/$program.obj" "$out/kernel32.lib"

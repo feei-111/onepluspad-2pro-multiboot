@@ -85,26 +85,44 @@ static void inspect(DWORD disk)
     count++;
 }
 
+static int match_volume(unsigned k, char letter)
+{
+	char drive[] = "\\\\.\\S:";
+	drive[4] = letter;
+	HANDLE h=open_path(drive,0);
+	if (h==INVALID_HANDLE_VALUE) return 0;
+	PARTITION_INFORMATION_EX p;
+	DWORD n;
+	volume *v=&expected.parts[k];
+	BOOL ok=DeviceIoControl(h,IOCTL_DISK_GET_PARTITION_INFO_EX,NULL,0,&p,sizeof(p),&n,NULL);
+	CloseHandle(h);
+	return ok && n>=sizeof(p) && p.PartitionStyle==PARTITION_STYLE_GPT &&
+		   equal(&p.Gpt.PartitionId,&v->id,sizeof(GUID)) && equal(&p.Gpt.PartitionType,&v->type,sizeof(GUID)) &&
+		   p.StartingOffset.QuadPart==v->first && p.PartitionLength.QuadPart==v->bytes;
+}
+
 static int bind_volume(unsigned k)
 {
-    char path[64]="\\Device\\Harddisk", drive[]="\\\\.\\S:";
+    char path[64]="\\Device\\Harddisk";
     char *s=decimal(path+sizeof("\\Device\\Harddisk")-1,target);
     const char *suffix="\\Partition";
     while (*suffix) *s++=*suffix++;
     decimal(s,numbers[k]);
-    drive[4]=letters[k][0];
-    if (!DefineDosDeviceA(DDD_RAW_TARGET_PATH,letters[k],path)) return 0;
-    HANDLE h=open_path(drive,0);
-    if (h==INVALID_HANDLE_VALUE) return 0;
-    PARTITION_INFORMATION_EX p;
-    DWORD n;
-    volume *v=&expected.parts[k];
-    BOOL ok=DeviceIoControl(h,IOCTL_DISK_GET_PARTITION_INFO_EX,NULL,0,&p,sizeof(p),&n,NULL);
-    CloseHandle(h);
-    return ok && n>=sizeof(p) && p.PartitionStyle==PARTITION_STYLE_GPT &&
-           equal(&p.Gpt.PartitionId,&v->id,sizeof(GUID)) && equal(&p.Gpt.PartitionType,&v->type,sizeof(GUID)) &&
-           p.StartingOffset.QuadPart==v->first && p.PartitionLength.QuadPart==v->bytes;
+    return DefineDosDeviceA(DDD_RAW_TARGET_PATH,letters[k],path) && match_volume(k,letters[k][0]);
 }
+
+/* BCD partition elements contain the raw GPT GUIDs, regardless of the drive letter. */
+static void hex_guid(char *out, const GUID *guid)
+{
+	const char *digits = "0123456789ABCDEF";
+	const BYTE *p = (const BYTE *)guid;
+
+	for (unsigned i = 0; i < sizeof(*guid); i++) {
+		*out++ = digits[p[i] >> 4];
+		*out++ = digits[p[i] & 15];
+	}
+}
+
 void entry(void)
 {
     for (DWORD i=0;i<64;i++) inspect(i);
@@ -118,5 +136,29 @@ void entry(void)
     if (h==INVALID_HANDLE_VALUE || GetFileSize(h,NULL)!=sizeof(actual) ||
         !ReadFile(h,&actual,sizeof(actual),&n,NULL) || n!=sizeof(actual)) ExitProcess(30);
     CloseHandle(h);
-    ExitProcess(equal(&expected,&actual,sizeof(actual)) ? 0 : 31);
+	if (!equal(&expected, &actual, sizeof(actual)))
+		ExitProcess(31);
+
+	/* The board RTC can start years before the media was built. */
+	FILETIME now, built = { (DWORD)BUILD_TIME, (DWORD)(BUILD_TIME >> 32) };
+	SYSTEMTIME utc;
+	GetSystemTimeAsFileTime(&now);
+	if (CompareFileTime(&now, &built) < 0 &&
+	    (!FileTimeToSystemTime(&built, &utc) || !SetSystemTime(&utc)))
+		ExitProcess(32);
+
+	char ids[103] = "W: ";
+	if ((used & (1u << ('C' - 'A'))) && match_volume(1, 'C'))
+		ids[0] = 'C';
+	hex_guid(ids + 3, &actual.disk);
+	ids[35] = ' ';
+	hex_guid(ids + 36, &actual.parts[0].id);
+	ids[68] = ' ';
+	hex_guid(ids + 69, &actual.parts[1].id);
+	ids[101] = '\r';
+	ids[102] = '\n';
+	if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), ids, sizeof(ids), &n, NULL) ||
+	    n != sizeof(ids))
+		ExitProcess(33);
+	ExitProcess(0);
 }

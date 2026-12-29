@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Make a deployment PE from the original ARM64 WinPE, never the offline probe."""
-import argparse
+"""Build the WinRE deployment image and its matching NTFS transport."""
 import hashlib
 from pathlib import Path
 import shutil
@@ -21,15 +20,18 @@ def run(*args, **kwargs):
 def build(media, drivers, binder, out):
     if hashlib.sha256(drivers.read_bytes()).hexdigest() != DRIVERS:
         raise ValueError('Expected OPD2413 v3 drivers 1226-1942')
-    source = media / 'sources/boot.wim'
-    info = run('info', source, '1', stdout=subprocess.PIPE).stdout
-    if b'Windows PE (arm64)' not in info:
-        raise ValueError('Expected Windows PE (arm64) index 1')
+    source = media / 'sources/install.wim'
+    info = run('info', source, '3', stdout=subprocess.PIPE).stdout
+    if b'Windows 11 Pro' not in info or b'ARM64' not in info:
+        raise ValueError('Expected Windows 11 Pro ARM64 index 3')
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        wim = tmp / 'boot.wim'
-        run('export', source, '1', wim, '--boot', '--threads=4')
+        run('extract', source, '3', 'Windows/System32/Recovery/Winre.wim', '--dest-dir=' + str(tmp),
+            '--no-acls', '--no-attributes')
+        wim = tmp / 'Winre.wim'
+        if b'Windows Recovery Environment (arm64)' not in run('info', wim, '1', stdout=subprocess.PIPE).stdout:
+            raise ValueError('Expected ARM64 Windows Recovery Environment')
         with zipfile.ZipFile(drivers) as z:
             z.extractall(tmp)
         drv = tmp / 'Erhai-WoA-Drivers-Standard/Drivers'
@@ -40,15 +42,15 @@ def build(media, drivers, binder, out):
         (tmp / 'winpeshl.ini').write_bytes(b'[LaunchApps]\r\n%SYSTEMROOT%\\System32\\cmd.exe, /d /k %SYSTEMROOT%\\System32\\startnet.cmd\r\n')
         files = ('bind.exe', 'startnet.cmd', 'winpeshl.ini')
         changes = ''.join(f'add {src} /Windows/System32/{src}\n' for src in files)
-        changes += 'add Erhai-WoA-Drivers-Standard/Drivers /Erhai/Drivers\n'
         run('update', wim, '1', cwd=tmp, input=changes.encode())
-        run('optimize', wim, '--threads=4')
+        # Keep the unmodified recovery files and the deployment environment within the ESP budget.
+        run('optimize', wim, '--recompress', '--compress=LZX:100', '--threads=4')
         run('verify', wim)
         for name in files:
             data = run('extract', wim, '1', 'Windows/System32/' + name, '--to-stdout', stdout=subprocess.PIPE).stdout
             if data != (tmp / name).read_bytes():
                 raise ValueError('Wrong PE component ' + name)
-        for name in ('Dism.exe', 'xcopy.exe', 'bcdboot.exe', 'bcdedit.exe', 'wpeutil.exe'):
+        for name in ('Dism.exe', 'xcopy.exe', 'bcdboot.exe', 'bcdedit.exe', 'wpeutil.exe', 'reg.exe', 'find.exe'):
             run('dir', wim, '1', '--path=/Windows/System32/'+name, stdout=subprocess.DEVNULL)
         for name in ('efi/boot/bootaa64.efi', 'boot/boot.sdi'):
             target = out / name
@@ -59,6 +61,8 @@ def build(media, drivers, binder, out):
         shutil.copyfile(out / 'efi/boot/bootaa64.efi', ms / 'bootmgfw.efi')
         (out / 'sources').mkdir(exist_ok=True)
         shutil.copyfile(wim, out / 'sources/boot.wim')
+        # The drivers travel with install.wim, outside the space-constrained ESP.
+        subprocess.run(['bash', ROOT / 'pack-windows', source, out.parent, drv], check=True)
 
 
 if __name__ == '__main__':

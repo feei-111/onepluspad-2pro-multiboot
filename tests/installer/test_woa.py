@@ -5,6 +5,8 @@ from dataclasses import replace
 import hashlib
 import io
 import json
+import lzma
+import runpy
 from pathlib import Path
 import struct
 import sys
@@ -100,6 +102,46 @@ class Layouts(unittest.TestCase):
             invalid[pos] ^= 1
             with self.assertRaises(ValueError):
                 woa.check_ntfs(invalid, p)
+
+
+class ErhaiFirmware(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        # Synthetic Erhai DSDT with the GPU0 declaration inside a GUID-defined LZMA section.
+        dsdt = bytearray(0xa1c)
+        header = b'DSDT\x1c\x0a\x00\x00\x02\xd5ONEPLSERHAI   '
+        aml = b'GPU0\x08_HID\rHMRG0830\x00\x08ZPRD\x00\x14\x0f_STA\x00\xa4\x77ZPRD\x0a\x0f\x00'
+        dsdt[:len(header)] = header
+        dsdt[36:36 + len(aml)] = aml
+        dsdt[-1] = -sum(dsdt) % 256
+        raw = b'prefix' + dsdt + b'suffix'
+        compressed = bytearray(lzma.compress(raw, format=lzma.FORMAT_ALONE, preset=7))
+        struct.pack_into('<Q', compressed, 5, len(raw))
+        hdr = bytearray(48)
+        hdr[17:20] = b'\xaa\x0b\x00'
+        hdr[20:23] = (len(compressed) + 48).to_bytes(3, 'little')
+        hdr[24:27] = (len(compressed) + 24).to_bytes(3, 'little')
+        hdr[27:44] = bytes.fromhex('0298584eee143959429d6edc7bd79403cf')
+        return bytes(0xf080) + hdr + compressed + b'\xff' * 4096, raw
+
+    def test_gpu_enumeration(self):
+        firmware, original = self.fixture()
+        patched = runpy.run_path(str(woa.HOOK))['woa_gpu_present'](firmware)
+        self.assertEqual(len(patched), len(firmware))
+        file = patched[0xf080:]
+        end = int.from_bytes(file[20:23], 'little')
+        self.assertEqual(end, 24 + int.from_bytes(file[24:27], 'little'))
+        self.assertEqual((sum(file[:23]) - file[17]) % 256, 0)
+        self.assertEqual(set(file[end:]), {255})
+        data = lzma.decompress(file[48:end], format=lzma.FORMAT_ALONE)
+        self.assertEqual(sum(data[6:-6]) % 256, 0)
+        expected = original.replace(b'\x08ZPRD\x00', b'\x08ZPRD\x01').replace(b'\xd5ONEPLS', b'\xd4ONEPLS')
+        self.assertEqual(data, expected)
+
+    def test_no_overwrite_after_firmware_file(self):
+        firmware, _ = self.fixture()
+        with self.assertRaisesRegex(ValueError, 'firmware volume'):
+            runpy.run_path(str(woa.HOOK))['woa_gpu_present'](firmware[:-1] + b'\x00')
 
 
 class Inputs(unittest.TestCase):

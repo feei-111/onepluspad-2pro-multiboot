@@ -877,6 +877,47 @@ WOA_META = struct.Struct('<II')
 WOA_MARKER = b'ERHAI-WOA-V1'
 
 
+def woa_gpu_present(shim):
+    """The OPD2413 GPU0 _STA in the pinned Erhai DSDT returns ZPRD * 15."""
+    import lzma
+
+    # Erhai 20261223 FD: EFI_FFS_FILE_HEADER followed by an LZMA GUID-defined section (PI vol. 3).
+    ffs = 0xf080
+    section = ffs + 24
+    stream = section + 24
+    end = ffs + int.from_bytes(shim[ffs + 20:ffs + 23], 'little')
+    need(shim[ffs + 17:ffs + 20] == b'\xaa\x0b\x00' and
+         shim[section + 3:section + 20] == bytes.fromhex('0298584eee143959429d6edc7bd79403cf') and
+         section + int.from_bytes(shim[section:section + 3], 'little') == end and
+         end < len(shim) and shim.count(b'\xff', end) == len(shim) - end, 'Unexpected WoA firmware volume')
+    fv = bytearray(lzma.decompress(shim[stream:end], format=lzma.FORMAT_ALONE))
+    table = fv.find(b'DSDT\x1c\x0a\x00\x00\x02\xd5ONEPLSERHAI   ')
+    need(table >= 0, 'Missing Erhai DSDT')
+    limit = table + u32(fv, table + 4)
+    device = fv.find(b'GPU0\x08_HID\rHMRG0830\x00', table, limit)
+    stop = fv.find(b'_STA\x00\xa4\x77ZPRD\x0a\x0f\x00', device, limit)
+    flag = fv.find(b'\x08ZPRD\x00', device, stop)
+    need(limit <= len(fv) and table < device < flag < stop and not sum(fv[table:limit]) % 256,
+         'Unexpected GPU0 declaration or bad ACPI checksum')
+    fv[flag + 5] = 1
+    fv[table + 9] = (fv[table + 9] - 1) % 256
+
+    # Keep the LZMA-Alone dictionary and explicit unpacked length required by the firmware decoder.
+    filters = [dict(id=lzma.FILTER_LZMA1, preset=7, dict_size=u32(shim, stream + 1))]
+    packed = bytearray(lzma.compress(fv, format=lzma.FORMAT_ALONE, filters=filters))
+    struct.pack_into('<Q', packed, 5, len(fv))
+    last = stream + len(packed)
+    need(last <= len(shim) and packed[:13] == shim[stream:stream + 13] and
+         lzma.decompress(packed, format=lzma.FORMAT_ALONE) == fv, 'Invalid WoA firmware compression')
+    out = bytearray(shim[:stream]) + packed + b'\xff' * (len(shim) - last)
+    out[ffs + 20:ffs + 23] = (last - ffs).to_bytes(3, 'little')
+    out[section:section + 3] = (last - section).to_bytes(3, 'little')
+    # The FFS header checksum excludes State and the file checksum byte.
+    out[ffs + 16] = 0
+    out[ffs + 16] = (out[ffs + 17] - sum(out[ffs:ffs + 23])) % 256
+    return bytes(out)
+
+
 def read_woa(data):
     """The v4 kernel area is gzip(BootShim + FD) followed by one uncompressed device tree."""
     need(sha256_hex(data) == WOA_SHA256, 'WoA UEFI does not match the pinned OPD2413 release')
@@ -893,7 +934,7 @@ def read_woa(data):
     need(len(shim) == 128 + (3 << 20) and shim[56:60] == b'ARMd' and
          struct.unpack_from('<IIQQ', shim) == (0x10000401, 0x1400000f, 0xa7100000, len(shim) - 128) and
          shim[128+40:128+44] == b'_FVH', 'WoA BootShim or firmware volume changed')
-    return shim, tree
+    return woa_gpu_present(shim), tree
 
 
 def append_woa(kernel, stage0, woa_path, board, ramdisk_len):

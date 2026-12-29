@@ -39,6 +39,10 @@ def repack(source, output, private):
         record = root / 'opt/erhai/multiboot/release.json'
         manifest = json.loads(record.read_text())
         need(manifest['channel'] == woa.CHANNEL and manifest['version'] == version, 'Wrong multiboot release')
+        # Binding published assets must use the same boot composition as a build from source.
+        multi = record.parent
+        HOOK['read_woa']((multi / woa.ROLES['woa_uefi']).read_bytes())
+        shutil.copyfile(woa.HOOK, root / 'opt/erhai/src/tools/boot-hook.py')
         for field in ('base', 'edition', 'media', 'wim_sha256'):
             manifest.pop(field, None)
         if private:

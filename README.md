@@ -3,7 +3,7 @@
 
 **[Windows 部署说明](docs/WINDOWS.md) · [v1.0.1 预发布附件](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.1)**
 
-基于 yzddmr6 的 macOS 移植，为 OPD2413 增加 Windows、Android + Windows、Android + macOS + Windows 和 Android + Ubuntu + Windows 四种布局。Windows 初装需在电脑绑定自备 ARM64 镜像并用 USB 直连。全新安装会清空现有用户数据。Windows 桌面与正式菜单启动回环尚待实机验证。
+基于 yzddmr6 的 macOS 移植，为 OPD2413 增加 Windows、Android + Windows、Android + macOS + Windows 和 Android + Ubuntu + Windows 四种布局。Windows 初装需在电脑绑定自备 ARM64 镜像并用 USB 直连。全新安装会清空现有用户数据。T200 已在真机分步验证 Windows 桌面、Adreno 830、触控、Wi-Fi、蓝牙和外放。请用本分支源码重新绑定介质，v1.0.1 原始附件不含这些修复。
 
 以下是上游 macOS 项目说明。涉及 Windows 的操作请以本分支的部署说明为准。
 

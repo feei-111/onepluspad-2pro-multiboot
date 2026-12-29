@@ -3,7 +3,7 @@
 
 **[Windows deployment guide (Chinese)](docs/WINDOWS.md) · [v1.0.1 prerelease assets](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.1)**
 
-This fork of yzddmr6’s macOS port adds Windows, Android + Windows, Android + macOS + Windows and Android + Ubuntu + Windows on OPD2413. A clean install erases existing user data. Windows installation requires locally prepared ARM64 media and a direct USB connection. The full boot menu round trip and Windows desktop still await hardware validation.
+This fork of yzddmr6’s macOS port adds Windows, Android + Windows, Android + macOS + Windows and Android + Ubuntu + Windows on OPD2413. A clean install erases existing user data. Windows installation requires locally prepared ARM64 media and a direct USB connection. On a T200 tablet we verified the Windows desktop, Adreno 830, touch, Wi-Fi, Bluetooth and speakers after staged repairs. Rebuild the media and bind the v1.0.1 assets using this branch. The original release predates these fixes.
 
 The following documentation describes the upstream macOS port. For Windows layouts, follow the deployment guide above.
 

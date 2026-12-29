@@ -3,17 +3,17 @@
 
 本分支基于 [原 macOS 项目 v1.0.1](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/tag/v1.0.1)，保留上游的四种布局，并为 OPD2413 增加四种 Windows 布局。
 
-## 使用预发布版安装 Windows
+## 用 windows-t200 分支准备 Windows 安装介质
 
-此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。正式菜单经冷复位进入 Windows、DISM 部署和 Windows 桌面尚未完成实机验证。只查看分区预览时，请停在确认页。
+此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。512 GB 机型已通过分步修复进入 Windows 桌面，整合后的全新安装流程仍需实机验证。只查看分区预览时，请停在确认页。
 
 公开的 `installer.img` 支持启动安装界面、查看布局和接收此 Fork 的更新。Windows 全新安装还需要绑定本机介质。公开镜像移除了构建机的局域网地址和介质清单。未绑定时，Windows 全新安装会在分区前停止。
 
-从本仓库 [v1.0.1 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.1) 下载同一版本的源码和全部七个发行附件。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.0.1/`。
+从本仓库 [v1.0.1 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.1) 下载七个发行附件，配合 **windows-t200 分支的源码**。旧标签的源码和未重新绑定的附件不含下文的修复。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.0.1/`。
 
 准备以下本地输入。
 
-- 将微软 Windows 11 ARM64 中文版 ISO 中的 `sources/boot.wim`、`sources/install.wim`、`efi/` 和 `boot/` 按原目录复制到 `../private/windows/`。安装器使用索引 1 的 ARM64 WinPE 和索引 3 的 Windows 11 专业版。其他索引不适用。
+- 将微软 Windows 11 ARM64 中文版 ISO 中的 `sources/install.wim`、`efi/` 和 `boot/` 按原目录复制到 `../private/windows/`。安装器从索引 3 的 Windows 11 专业版中提取 ARM64 WinRE。其他索引不适用。
 - 从 [WoA v3](https://github.com/zlj857857-alt/onepluspad-2pro-woa/releases/tag/v3-drivers-20261226) 下载 `Erhai-WoA-Drivers-Standard-1226-1942.zip` 放入 `../private/`。安装器内的 WoA UEFI 来自该项目的 20261223 通用版。
 - 将 `MINGW_INCLUDE` 设为本机包含 `windows.h` 的 MinGW-w64 目录。将 `SERIAL` 设为平板的 fastboot 序列号。
 
@@ -24,8 +24,9 @@ mkdir -p "$private/media"
 (cd "$dist" && sha256sum -c PREBUILT-SHA256SUMS)
 tools/woa/build-probe "$private/pe" "$MINGW_INCLUDE" bind
 python3 -B tools/woa/make-deploy.py "$private/windows" "$private/Erhai-WoA-Drivers-Standard-1226-1942.zip" "$private/pe/bind.exe" "$private/media/pe"
-bash tools/woa/pack-windows "$private/windows/sources/install.wim" "$private/media"
 ```
+
+上述命令会一并生成 `media/pe/` 和 `media/install.pwm`，两者需配套使用。请在电脑时间准确时构建，部署工具会把过早的固件时钟校正到工具构建时间。
 
 仅 Android + Ubuntu + Windows 需要在绑定前另行执行 `bash tools/woa/make-ubuntu /path/to/ubuntu-pad2pro-v1.0.2-rootfs.squashfs "$private"`。此步骤使用 [Ubuntu v1.0.2](https://github.com/yzddmr6/onepluspad-2pro-mainline/releases/tag/v1.0.2) 合并后的 SquashFS，需安装 unsquashfs 和 aarch64-linux-gnu-gcc。
 
@@ -44,11 +45,18 @@ python3 -B tools/woa/serve.py "$private" --serial "$SERIAL"
 1. 电脑用 `fastboot boot` 临时启动改版安装器。电脑端 `tools/woa/serve.py --serial` 校验媒体后等待平板请求，触屏仍由平板控制。Windows 介质经直连 USB 数据线传输，无需 U 盘和扩展坞。macOS 组装沿用上游的联网下载流程。
 2. 在「全新安装」选择布局、地区和容量。包含 macOS 时按原流程设置管理员。确认页按 GiB 向下取整。长按确认前不会重新分区。
 3. 安装器核对当前 GPT、固件、安装环境以及介质清单。正式全新安装改写 GPT 尾部、格式化 ESP、擦除 userdata 和 metadata，并重建 macos_nvram。保留 Android 系统固件和当前 init_boot_a、vendor_boot_a。T200 的 userdata 位置与原来相同，用户数据仍会清空。
-4. 安装器组装 macOS 或写入 Ubuntu，格式化 NTFS 系统卷及恢复卷。每 8 MiB 核对一次传输内容。Linux 下的 wimlib 只负责把原始 install.wim 搬到 Windows 卷，随后用 ntfscat 回读全部字节，比较 SHA-256。这样避免了直接从 Linux 展开 Windows 时丢失扩展属性的问题。
-5. 安装器把部署版 ARM64 WinPE 放入内置共享 ESP，写入磁盘和三个目标分区的 GUID、类型、位置与容量，写入菜单和正式组合 boot_a，设置一次性 Windows 请求。此时平板界面只报告已写入系统镜像。
-6. 重启后 Stage 0 清除请求并进入 WoA UEFI。WinPE 的 bind.exe 检查实际磁盘及分区记录，将 ESP、Windows 和 WinRE 临时映射为 S、W、R。匹配失败会停在命令窗口。不会用磁盘 0 或固定分区号作为安装目标。
-7. WinPE 调用 DISM 应用微软 ARM64 专业版索引 3，保留扩展属性，接着向离线系统注入 WoA v3 的 21 套驱动包。复制 WinRE 并设置恢复镜像路径，运行 BCDBoot 和 BCDEdit。引导校验通过后移除临时 WIM 和部署标记，重新启动。未加入强制安装未签名驱动、修改证书信任或关闭安全检查的命令。
-8. 后续重启在菜单继续选择 Windows，直至完成微软首次开机设置。T200 默认仍是 macOS，菜单超时 5 秒。WoA 固件能否自动进入微软引导、驱动能否全部加载以及 WinRE 最终是否启用，还需真机确认。
+4. 安装器组装 macOS 或写入 Ubuntu，格式化 NTFS 系统卷及恢复卷。每 8 MiB 核对一次传输内容。Linux 下的 wimlib 把原始 install.wim、Drivers 目录和设备修复脚本一起搬到 Windows 卷，随后用 ntfscat 回读完整的 install.wim 并比较 SHA-256。这样避免了直接从 Linux 展开 Windows 时丢失扩展属性的问题。
+5. 安装器将基于 WinRE 的部署环境放到共享 ESP。组合引导会校验 WoA 原始镜像摘要，并将 GPU0 的 ACPI 设备状态初值 ZPRD 改为 1，重新计算 DSDT 与固件文件头校验和。安装和更新都使用这一逻辑。
+6. 部署环境的 bind.exe 对照磁盘和分区 GUID、类型、位置与容量，将 ESP、Windows 和恢复分区映射为 S、W、R。仅在 C 和 W 指向同一目标卷时才使用 C 作为 DISM 的系统路径。
+7. DISM 应用 Windows 11 专业版索引 3，离线添加 21 套驱动，逐个确认 INF 已入库。安装器将未经修改的系统恢复镜像放到恢复分区。BCDBoot 生成引导后，安装器核对启动管理器、默认加载器和系统卷对应的 GPT 标识，并设置 BCD 的 System 和 TreatAsSystem。校验通过后清理临时引导文件。
+8. 后续重启继续选择 Windows，直至完成首次设置。T200 菜单默认仍是 macOS，倒计时 5 秒。
+
+## 排查驱动
+
+- 本机实测使用 Windows 11 专业版 ARM64 26300.9457。原 WinPE 创建 DISM 会话时返回 0x80004002。改用同镜像内的 WinRE 后，DISM 返回 0，21 份 INF 都已入库。新部署流程的日志在 `C:\Erhai\drivers.log` 和 `C:\Erhai\drivers.txt`。
+- WoA v3 使用项目自己的签名。实机此前已由用户授权导入两张项目证书，在线安装仍报 0xE0000243。离线日志仍有 0x800B0109，但完成了入库。实测未启用 Windows 测试模式。此流程不会自动导入根证书。未验证全新证书存储下的加载结果。
+- 若已入库的 Wi-Fi、音频或温控仍报代码 28，在管理员命令提示符运行 `C:\Erhai\RepairDevices.cmd`。它仅移除这三类设备中报代码 28 的实例，保留驱动包并扫描全机硬件变化，随后对代码 10 的传感器请求重启，最后列出剩余异常。已有系统可直接使用本分支的 `tools/woa/repair-devices.cmd`，无需重装。
+- 若设备管理器没有 `ACPI\HMRG0830`，已有驱动也无法绑定显卡。新源码的引导修复参考 [WoA 项目第 9 号问题](https://github.com/zlj857857-alt/onepluspad-2pro-woa/issues/9) 中的设备声明，并已在 OPD2413 验证。旧版安装器重新写入 boot_a 时可能覆盖该修复。
 
 ## T200 分区
 
@@ -64,7 +72,7 @@ OPD2413，512 GB，16 GB 内存，4096 字节逻辑扇区。第 1 至 14 项边�
 | 20 | winre | 90001408 | 90394623 | 1.5 GiB |
 | 21 | macos | 90394624 | 124196858 | 128.945 GiB |
 
-原 1 GiB ESP 无法同时容纳部署版 WinPE、引导文件和安装环境。调整后 ESP 与 WinRE 合计仍为 3 GiB。Windows 单系统保留 16 GiB 最小 userdata，不展示 Android。Android + Windows 及 Android + Ubuntu + Windows 将末尾可分配空间给 Windows。原有四种方案沿用原逻辑，包括原有 Ubuntu 预留方式。新增含 Ubuntu 和 Windows 的方案使用已校验的 Ubuntu v1.0.2 根文件系统及 /boot/erhai 启动文件，尚未验证真机启动及传感器。
+原 1 GiB ESP 无法同时容纳部署版 WinRE、引导文件和安装环境。调整后 ESP 与 WinRE 合计仍为 3 GiB。Windows 单系统保留 16 GiB 最小 userdata，不展示 Android。Android + Windows 及 Android + Ubuntu + Windows 将末尾可分配空间给 Windows。原有四种方案沿用原逻辑，包括原有 Ubuntu 预留方式。新增含 Ubuntu 和 Windows 的方案使用已校验的 Ubuntu v1.0.2 根文件系统及 /boot/erhai 启动文件，尚未验证真机启动及传感器。
 
 ## 日常更新
 
@@ -88,7 +96,6 @@ export LD_LIBRARY_PATH="$PWD/$work/pkg/usr/lib"
 mkdir -p "$private/media"
 tools/woa/build-probe "$private/pe" "$work/pkg/usr/x86_64-w64-mingw32/include" bind
 python3 -B tools/woa/make-deploy.py "$private/windows" ../woa-review/Erhai-WoA-Drivers-Standard-1226-1942.zip "$private/pe/bind.exe" "$private/media/pe"
-bash tools/woa/pack-windows "$private/windows/sources/install.wim" "$private/media"
 bash tools/woa/make-ubuntu ../inputs/ubuntu/ubuntu-pad2pro-v1.0.2-rootfs.squashfs "$private"
 python3 -B tools/woa/package.py "$work" --base "http://${MEDIA_HOST}:18213"
 python3 -B tools/woa/repack.py "$private/release" --public "$work/dist/v1.0.1"
@@ -100,5 +107,5 @@ python3 -B tools/woa/repack.py "$private/release" --public "$work/dist/v1.0.1"
 
 - 原版 WoA 和临时 Stage 0 直达分支均能由内置 ESP 启动只读探测版 WinPE，识别原有双系统 GPT。
 - 电脑测试包含 256/512 GB 的八个布局、四种新布局的模拟安装、T200 的模拟更新和重装、USB 伪终端完整传输以及 128 GiB NTFS 文件读回。
-- 真机临时安装器显示原有双系统和八个安装选项。四种新增布局介质预检都通过。T200 的部署文件共 8,584,665,668 字节，经 USB 全量接收并校验用时 53 秒，另核验了 96 MiB 安装器。实际写入和回读只在 RAM 内的 128 MiB 测试文件进行。
-- 未执行永久安装。正式菜单发出的 SDAM2 请求、重启回环、微软 DISM 部署、驱动签名与加载、首次开机以及装完后的三系统切换均待实测。
+- OPD2413 真机分步验证了正式菜单进入 Windows、Windows 桌面、macOS 自动登录、21 套驱动入库、触控、蓝牙、Wi-Fi、扬声器和 Adreno 830。修复后的正式 boot_a 已写入并回读，重启后设备管理器未见异常。
+- 本分支整合后的无人值守全新部署尚未从头实测。Android 清盘后的首次启动、系统恢复、跨版本升级、视频硬解和其余三种 Windows 布局仍需实机验证。
