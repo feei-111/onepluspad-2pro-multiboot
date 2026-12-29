@@ -63,7 +63,7 @@ fastboot -s SERIAL getvar unlocked 2>&1
 
 ### 启动安装环境
 
-从本仓[最新 Release](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/latest) 下载附件 `installer.img`，平板停在 fastboot、连上电脑后运行：
+从本仓[v1.0.1 预发布版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.1) 下载附件 `installer.img`，平板停在 fastboot、连上电脑后运行：
 
 ```sh
 fastboot -s SERIAL boot installer.img
@@ -264,7 +264,7 @@ sudo boot-switch next linux
 
 ### 提 Issue
 
-在 [GitHub Issues](https://github.com/yzddmr6/onepluspad-2pro-macos/issues) 提 Issue，写上出错屏的“停在”和原因（拍下出错屏最方便），并附上日志 `EFI/erhai-installer/install.log`。它在 `macos_esp` 分区里，每一步开始、出错和完成时都会更新。含 Ubuntu 的布局可以在 Ubuntu 里读到：
+在 [GitHub Issues](https://github.com/feei-111/onepluspad-2pro-multiboot/issues) 提 Issue，写上出错屏的“停在”和原因（拍下出错屏最方便），并附上日志 `EFI/erhai-installer/install.log`。它在 `macos_esp` 分区里，每一步开始、出错和完成时都会更新。含 Ubuntu 的布局可以在 Ubuntu 里读到：
 
 ```sh
 sudo mount -o ro /dev/disk/by-partlabel/macos_esp /mnt

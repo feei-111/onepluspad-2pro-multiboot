@@ -28,7 +28,9 @@ ARCHIVE_NAMES = {
 }
 # The installation environment: a release asset of its own, since it carries the list of the other assets' digests.
 INSTALLER_NAME = 'installer.img'
-DEFAULT_RELEASE_BASE = 'https://github.com/yzddmr6/onepluspad-2pro-macos/releases/download'
+RELEASE_REPO = 'feei-111/onepluspad-2pro-multiboot'
+RELEASES_API = f'https://api.github.com/repos/{RELEASE_REPO}/releases'
+DEFAULT_RELEASE_BASE = f'https://github.com/{RELEASE_REPO}/releases/download'
 
 # Paths or suffixes that must never appear in any prebuilt release archive.
 FORBIDDEN_SUBSTRINGS = (
@@ -719,7 +721,8 @@ def resolve_source(source, inputs):
     if base.startswith('http://') and not base.startswith(('http://127.0.0.1', 'http://localhost', 'http://[::1]')):
         print(f'Warning: downloading prebuilt archives over unencrypted HTTP ({base})', file=sys.stderr)
 
-    cache_dir = Path(inputs).resolve() / 'prebuilt' / f'v{version}'
+    # Upstream and this fork may use the same tag for different installer images.
+    cache_dir = Path(inputs).resolve() / 'prebuilt' / RELEASE_REPO / f'v{version}'
     cache_dir.mkdir(parents=True, exist_ok=True)
     sums_dest = cache_dir / SUMS_NAME
     try:

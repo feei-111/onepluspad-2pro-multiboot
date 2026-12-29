@@ -19,7 +19,7 @@ import traceback
 import urllib.request
 
 import tablet
-from layout import GIB, LAYOUT_SYSTEMS, LAYOUTS, LEAST_GIB, plan, shares
+from layout import ALL_SYSTEMS as LAYOUT_SYSTEMS, GIB, LAYOUTS, LEAST_GIB, plan, shares
 import seed_settings  # in image/, which main puts on the path
 
 RELEASE = Path('/opt/erhai/release.json')
@@ -307,7 +307,8 @@ class Server(tablet.Events):
         return installed and (self.stopped.get('layout') or installed)
 
     def planned(self, layout, sizes):
-        return plan(self.probe.table, layout, 0, android_gib=sizes.get('android'), linux_gib=sizes.get('linux'))
+        return plan(self.probe.table, layout, 0, android_gib=sizes.get('android'), linux_gib=sizes.get('linux'),
+                    windows_gib=sizes.get('windows'))
 
     def sizes_with(self, layout):
         """The GiB of Android and Linux with LAYOUT: chosen, the ones they have now, or the default."""
@@ -329,7 +330,7 @@ class Server(tablet.Events):
         else:
             options = [dict(id=name, parts=[[system, gib, LEAST_GIB[system]] for system, gib in
                                             shares(self.planned(name, self.sizes_with(name)), name).items()])
-                       for name in LAYOUTS]
+                       for name in (LAYOUT_SYSTEMS if probe.model['name'] == 'opd2413' else LAYOUTS)]
         names = [option['id'] for option in options]
         selected = next(name for name in (self.layout, self.stopped.get('layout'), names[0]) if name in names)
         return dict(screen='layouts', disk_gb=probe.table.sectors * 4096 // GIB, options=options, selected=selected,
@@ -421,17 +422,18 @@ class Server(tablet.Events):
         layout = self.layout or installed
         keep, erase = [], []
         if self.mode == 'install':
-            erase = ['android_data'] + [f'{s}_data' for s in ('linux', 'macos') if s in had]
+            erase = ['android_data'] + [f'{s}_data' for s in ('linux', 'macos', 'windows') if s in had]
             keep = ['android_system'] if 'android' in LAYOUT_SYSTEMS[layout] else []
             table = self.planned(layout, self.sizes)
         elif self.mode == 'reinstall-macos':
             erase = ['macos_data']
-            keep = [k for s, k in (('android', 'android_data'), ('android', 'android_system'), ('linux', 'linux_data'))
+            keep = [k for s, k in (('android', 'android_data'), ('android', 'android_system'), ('linux', 'linux_data'),
+                                     ('windows', 'windows_data'))
                     if s in had]
             table = probe.table
         elif self.mode in ('update', 'update-installer'):
             keep = [k for s, k in (('android', 'android_data'), ('android', 'android_system'), ('linux', 'linux_data'),
-                                   ('macos', 'macos_data')) if s in had]
+                                   ('macos', 'macos_data'), ('windows', 'windows_data')) if s in had]
             table = probe.table if self.mode == 'update' else None
         else:
             erase, keep, layout, table = ['all'], ['android_system'], None, None
@@ -447,7 +449,7 @@ class Server(tablet.Events):
 
     def reserved(self, layout):
         """The systems whose partitions an installation creates empty, for their own projects to install."""
-        return ['linux'] if self.mode == 'install' and 'linux' in LAYOUT_SYSTEMS[layout] else []
+        return ['linux'] if self.mode == 'install' and layout in LAYOUTS and 'linux' in LAYOUT_SYSTEMS[layout] else []
 
     def new_progress(self):
         totals = dict(download=self.download_bytes())
@@ -509,6 +511,8 @@ class Server(tablet.Events):
                 options = dict(self.options, events=self)
                 options['layout'] = self.layout
                 options['sizes'] = self.sizes
+                if self.mode == 'install' and 'windows' in LAYOUT_SYSTEMS[self.layout]:
+                    options['confirmed_table'] = self.probe.table
                 options['region'] = self.region
                 if self.account:
                     options['account'] = self.account
@@ -531,7 +535,8 @@ class Server(tablet.Events):
         unmarked = self.installer.boot_unmarked
         self.send(dict(screen='done', mode=self.mode,
                        reboot_in=0 if (unmarked or self.mode == 'update-installer') else REBOOT_SECONDS,
-                       reserved=self.reserved(self.installer.args.layout), unmarked=unmarked))
+                       reserved=self.reserved(self.installer.args.layout), unmarked=unmarked,
+                       deploy_windows=self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS))
 
     def active_step(self):
         if self.progress is None:
@@ -606,10 +611,15 @@ class Server(tablet.Events):
             else:
                 self.send(self.confirm())
         elif kind == 'layout' and screen == 'layouts':
+            if action['id'] not in {o['id'] for o in self.current()['options']}:
+                raise ValueError('Layout not offered for this tablet')
             self.layout, self.sizes = action['id'], action.get('sizes') or {}
             self.region = action.get('region', self.region)
             self.history[-1] = self.layouts()   # what Back shows
-            self.send(dict(screen='account', error=None))
+            if 'macos' in LAYOUT_SYSTEMS[self.layout]:
+                self.send(dict(screen='account', error=None))
+            else:
+                self.send(self.wifi(networks=self.scan()) if self.needs_network() and not self.online() else self.confirm())
         elif kind in ('account', 'default_account') and screen == 'account':
             self.account = {}
             if kind == 'account':
@@ -658,6 +668,8 @@ class Server(tablet.Events):
         self.resend()
 
     def needs_network(self):
+        if self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS and 'macos' not in LAYOUT_SYSTEMS[self.layout]:
+            return not tablet.media_usb.SOCKET.is_socket()
         return self.mode != 'restore-android'
 
 

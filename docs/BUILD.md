@@ -56,18 +56,18 @@ sudo udevadm control --reload
 ```sh
 mkdir -p ~/erhai-macos
 cd ~/erhai-macos
-git clone --branch main https://github.com/yzddmr6/onepluspad-2pro-macos.git
-cd onepluspad-2pro-macos
+git clone --branch v1.0.1 https://github.com/feei-111/onepluspad-2pro-multiboot.git
+cd onepluspad-2pro-multiboot
 cat VERSION
 ```
 
-`main` 分支只在发布时更新，内容就是最新的 [Release](https://github.com/yzddmr6/onepluspad-2pro-macos/releases)，`cat VERSION` 显示的版本号应与 Release 页面最上面的版本相同。`dev` 是开发中的代码，和 Release 的预构建包对不上，不能用来安装。下载 Release 附带的源码压缩包解压后使用也可以。
+本次预发布使用 **v1.0.1** 标签。多系统开发分支为 `windows-t200`。Windows 私有介质准备步骤见[部署说明](WINDOWS.md)。
 
 后面所有命令都在源码目录里运行。本页的例子把下载缓存、构建输出和安装备份都放在 `~/erhai-macos` 下、源码目录之外：
 
 | 目录 | 用途 |
 | --- | --- |
-| `~/erhai-macos/onepluspad-2pro-macos` | 源码 |
+| `~/erhai-macos/onepluspad-2pro-multiboot` | 源码 |
 | `~/erhai-macos/inputs` | `--inputs`：下载缓存和构建产物缓存，以后的构建继续用 |
 | `~/erhai-macos/build` | `--output`：构建输出，安装包在其中的 `bundle-<布局>` |
 | `~/erhai-macos/install-1` | `--work`：第一次安装的备份，长期保留；以后每次安装换一个新目录 |
@@ -108,7 +108,7 @@ tools/build bundle --prebuilt auto --layout macos \
 | `--model` | 平板型号：`opd2413`（默认，一加平板 2 Pro）、`opd2409`（OPPO Pad 4 Pro）、`opd2415`（OnePlus Pad 3）。各型号原厂分区表里 `super` 的大小不同，macOS 分区的大小也就不同，OnePlus Pad 3 还用自己的 Wi‑Fi 板级数据，所以安装包只适用于构建时的型号 |
 | `--disk-gib 256` | **256 GB 机型必须加。** 不加时按 512 GB 构建，安装器会拒绝这个安装包。256 GB 机型的实际扇区数不都一样，构建前先[读出扇区数](#容量与分区) |
 | `--android-gib N`、`--linux-gib N` | 可选，自定 Android `userdata`（至少 16）和 Linux 总大小（大于 60，其中系统固定 60，全新安装建议至少 68）的 GiB 数。用了的话，安装时要传同样的值 |
-| `--inputs` | 可以是新建的空目录。下载的预构建包放在其中的 `prebuilt/v<版本>/`，构建产物缓存放在 `products/` |
+| `--inputs` | 可以是新建的空目录。下载的预构建包放在其中的 `prebuilt/feei-111/onepluspad-2pro-multiboot/v<版本>/`，构建产物缓存放在 `products/` |
 | `--output` | 必须在源码目录之外。最好和 `--inputs` 在同一个文件系统上，否则系统盘的缓存会再复制一份到 `--inputs` |
 | `--recipe` | 可选，设定账户、语言和区域（区域决定 Wi‑Fi 国家码），见上面的“语言与地区” |
 
@@ -238,7 +238,7 @@ recipe 和构建输出里有密码等账户数据，留在自己的电脑上。
 
 `--prebuilt` 的值：
 
-- `auto`：从 `https://github.com/yzddmr6/onepluspad-2pro-macos/releases/download/v<VERSION>/` 下载，`<VERSION>` 是源码根目录 `VERSION` 的内容。设置环境变量 `ERHAI_PREBUILT_URL` 可以换成别的地址（例如镜像站），文件名不变；
+- `auto`：从 `https://github.com/feei-111/onepluspad-2pro-multiboot/releases/download/v<VERSION>/` 下载，`<VERSION>` 是源码根目录 `VERSION` 的内容。设置环境变量 `ERHAI_PREBUILT_URL` 可以换成别的地址（例如镜像站），文件名不变；
 - 一个 URL：从这个地址下载同样的文件；
 - 一个本地目录：直接使用其中的文件。
 
@@ -254,7 +254,7 @@ recipe 和构建输出里有密码等账户数据，留在自己的电脑上。
 | `installer.img` | 安装环境，单独的附件：平板上安装时用 `fastboot boot` 启动它，电脑路线也用它启动平板。它内嵌上面四个归档和清单的 SHA-256 清单 |
 | `PREBUILT-SHA256SUMS` | 上面六个文件的 SHA-256 |
 
-GitHub 访问慢时，可以手动下载这七个文件放进一个目录，用 `--prebuilt /path/to/dir`。`auto` 和 URL 下载的文件缓存在 `--inputs` 下的 `prebuilt/v<版本>/`，再次构建不重新下载。
+GitHub 访问慢时，可以手动下载这七个文件放进一个目录，用 `--prebuilt /path/to/dir`。`auto` 和 URL 下载的文件缓存在 `--inputs` 下的 `prebuilt/feei-111/onepluspad-2pro-multiboot/v<版本>/`，再次构建不重新下载。
 
 使用前的核对：
 

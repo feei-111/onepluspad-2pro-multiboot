@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+"""Repack a verified upstream installer with the local multiboot firmware and media catalog."""
+import argparse
+import hashlib
+import json
+import lzma
+import os
+from pathlib import Path
+import runpy
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / 'tools/installer'))
+import woa
+from layout import need
+
+UPSTREAM = '03c5cf4582ede520682f8ba51f135dd3af06bcf04d93bc46b5170aef1fe27802'
+HOOK = runpy.run_path(str(REPO / 'tools/boot-hook.py'))
+BUILDER = runpy.run_path(str(REPO / 'tools/installer-build'))
+PREBUILT = runpy.run_path(str(REPO / 'tools/build-support/prebuilt.py'))
+
+
+def catalog(media):
+    names = [woa.WINDOWS_IMAGE, woa.UBUNTU_IMAGE, woa.UBUNTU_BOOT]
+    names.extend(str(p.relative_to(media)) for p in sorted((media / 'pe').rglob('*')) if p.is_file())
+    need(woa.PE_REQUIRED.issubset(names), 'Incomplete deployment PE')
+    with (media / woa.WINDOWS_IMAGE).open('rb') as src:
+        need(src.read(8) == b'WLPWM\0\0\0', 'Expected a pipable transport containing the original install.wim')
+    return {name: woa.describe(media / name) for name in names}
+
+
+def put(src, dst):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_symlink():
+        dst.unlink()
+    shutil.copyfile(src, dst)
+    dst.chmod(0o755 if os.access(src, os.X_OK) else 0o644)
+
+
+def tools(work, root, tmp):
+    packages = work / 'inputs/arm64'
+    for line in (Path(__file__).parent / 'arm64.sha256').read_text().splitlines():
+        digest, name = line.split()
+        deb = packages / name
+        need(woa.sha(deb) == digest, 'Wrong ARM64 package ' + name)
+        archive = subprocess.check_output(['bsdtar', '-xOf', deb, 'data.tar.*'])
+        subprocess.run(['bsdtar', '-xf', '-', '-C', tmp], input=archive, check=True)
+    squash = work / 'private/squash-tools'
+    for source, name in ((tmp / 'sbin/mkntfs', 'mkntfs'), (tmp / 'bin/ntfscat', 'ntfscat'), (tmp / 'usr/bin/wimlib-imagex', 'wimlib-imagex'),
+                         (squash / 'usr/bin/unsquashfs', 'unsquashfs')):
+        put(source, root / 'bin' / name)
+    for tree in (tmp, squash):
+        for source in tree.glob('usr/share/doc/*/copyright'):
+            if source.is_file():
+                put(source, root / source.relative_to(tree))
+    for base, lib in ((tmp, 'lib/aarch64-linux-gnu/libntfs-3g.so.89'),
+                      (tmp, 'lib/aarch64-linux-gnu/libfuse3.so.3'),
+                      (tmp, 'usr/lib/aarch64-linux-gnu/libwim.so.15'),
+                      (squash, 'usr/lib/aarch64-linux-gnu/liblz4.so.1'),
+                      (squash, 'usr/lib/aarch64-linux-gnu/liblzo2.so.2')):
+        dest = root / 'lib/aarch64-linux-gnu' / Path(lib).name
+        if not dest.exists():
+            put(base / lib, dest)
+    qemu = work / 'inputs/usr/bin/qemu-aarch64-static'
+    for name, flag in (('wimlib-imagex', '--version'), ('mkntfs', '--version'), ('ntfscat', '--version'), ('unsquashfs', '-help'),
+                       ('busybox', '--list'), ('erhai-installer-ui', '--help')):
+        result = subprocess.run([qemu, '-L', root, root / 'bin' / name, flag], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+        need(result.returncode == (2 if name == 'erhai-installer-ui' else 0) and result.stdout, f'{name} failed: {result.stdout[:300]!r}')
+        if name == 'busybox':
+            need(b'chroot' in result.stdout.split(), 'No chroot in BusyBox')
+        print(name, result.stdout.splitlines()[0][:96])
+
+
+def configure_release(root, version):
+    # The original release supplied the kernel and filesystem. Its distribution URLs
+    # must not survive repacking, including the self-image URL used after a reboot.
+    assets = f"{PREBUILT['DEFAULT_RELEASE_BASE']}/v{version}"
+    release = root / 'opt/erhai/release.json'
+    info = json.loads(release.read_text())
+    own = root / 'etc/erhai-installer.json'
+    data = json.loads(own.read_text())
+    need(info['version'] == data['version'] == version, 'Mismatched installer version')
+    info.update(assets=assets)
+    data.update(url=assets + '/installer.img', channel=woa.CHANNEL)
+    release.write_text(json.dumps(info) + '\n')
+    own.write_text(json.dumps(data) + '\n')
+
+
+def build(work, base, feed=None):
+    version = (REPO / 'VERSION').read_text().strip()
+    src = work / 'inputs' / ('v' + version) / 'installer.img'
+    need(woa.sha(src) == UPSTREAM and version == '1.0.1', 'Wrong base installer')
+    original = src.read_bytes()
+    HOOK['parse_avb_footer'](original)
+    boot = HOOK['read_v2_boot'](original)
+    compressed = original[4096:4096 + struct.unpack_from('<I', original, 8)[0]]
+    original_hash = hashlib.sha256(boot['ramdisk']).hexdigest().encode()
+    need(original_hash in boot['cmdline'], 'Wrong upstream ramdisk digest')
+    media = work / 'private/media'
+    out = work / 'private/release'
+    out.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work / 'private') as name:
+        tmp = Path(name)
+        root = tmp / 'root'
+        root.mkdir()
+        subprocess.run(['cpio', '--quiet', '-idm', '--no-absolute-filenames'], input=lzma.decompress(boot['ramdisk']),
+                       cwd=root, check=True)
+        dest = root / 'opt/erhai'
+        changed = ['bin/installer-device', 'bin/installer-server', 'opt/erhai/ui/erhai-installer-ui']
+        for rel in ('tools/build-support/prebuilt.py', 'tools/installer/media_usb.py', 'tools/boot-hook.py', 'tools/installer/layout.py', 'tools/installer/main.py',
+                    'tools/installer/tablet.py', 'tools/installer/setup_server.py', 'tools/installer/woa.py',
+                    'tools/installer/isc_volumes.py', 'tools/build-support/tablet.py', 'boot/menu/config.py'):
+            changed.append('opt/erhai/src/' + rel)
+        additions = ['bin/ntfscat', 'bin/wimlib-imagex', 'bin/mkntfs', 'bin/unsquashfs'] + [
+            'lib/aarch64-linux-gnu/' + lib for lib in
+            ('libntfs-3g.so.89', 'libfuse3.so.3', 'libwim.so.15', 'liblz4.so.1', 'liblzo2.so.2')]
+        patch = {name: woa.sha(root / name) if (root / name).is_file() else None for name in changed}
+        patch.update({name: None for name in additions if not (root / name).exists()})
+        for name in changed[3:]:
+            put(REPO / name.removeprefix('opt/erhai/src/'), root / name)
+        put(REPO / 'boot/installer/server', root / 'bin/installer-server')
+        put(REPO / 'boot/installer/device', root / 'bin/installer-device')
+        put(work / 'ui/arm64/erhai-installer-ui', dest / 'ui/erhai-installer-ui')
+        tools(work, root, tmp)
+        multi = dest / 'multiboot'
+        files = {'stage0.bin': work / 'stage0/stage0.bin',
+                 'woa.img': work / 'inputs/erhai-uefi-20261223-rootdse-universal.img'}
+        for file in woa.ROLES.values():
+            put(files.get(file, work / 'firmware' / file), multi / file)
+        (multi / 'overlay.json').write_text(json.dumps(patch, sort_keys=True))
+        manifest = dict(channel=woa.CHANNEL, version=version, base=base, feed=feed or PREBUILT['RELEASES_API'], edition='ARM64-Pro-3',
+                        wim_sha256=woa.sha(work / 'private/windows/sources/install.wim'),
+                        sha256={p: woa.sha(multi / p) for p in woa.ROLES.values()}, media=catalog(media))
+        (multi / 'release.json').write_text(json.dumps(manifest, sort_keys=True))
+        for key in woa.WINDOWS_LAYOUTS:
+            woa.boot_inputs(key, multi)
+        configure_release(root, version)
+        # The same archive hashes are used by the tablet, USB companion and release consumers.
+        sums = (dest / 'prebuilt.sha256').read_text()
+        assets = {line.split()[1]: line.split()[0] for line in sums.splitlines() if line.strip()}
+        need(set(assets) == {*PREBUILT['ARCHIVE_NAMES'].values(), PREBUILT['MANIFEST_NAME']},
+             'Incomplete release checksum list')
+        for name, digest in assets.items():
+            need(woa.sha(src.parent / name) == digest, 'Wrong release asset ' + name)
+        archive = tmp / 'installer.cpio'
+        BUILDER['newc'](root, archive)
+        ramdisk = lzma.compress(archive.read_bytes(), format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, preset=6)
+        cmdline = boot['cmdline'].replace(original_hash, hashlib.sha256(ramdisk).hexdigest().encode())
+        cmdline += b' erhai.multiboot=' + woa.CHANNEL.encode() + b' erhai.release=' + version.encode()
+        payload = HOOK['write_v2_boot'](compressed, ramdisk, boot['dtb'], cmdline, boot['version'], boot['addresses'])
+        image = tmp / 'installer.img'
+        HOOK['seal_boot_image'](payload, len(original), None, REPO / 'tools/build-support/avbtool.py', image)
+        reread = image.read_bytes()
+        HOOK['parse_avb_footer'](reread)
+        parsed = HOOK['read_v2_boot'](reread)
+        need(parsed == dict(boot, ramdisk=ramdisk, cmdline=cmdline), 'Repacked image differs')
+        subprocess.run([sys.executable, REPO / 'boot/installer/erhai-self-image', tmp / 'check', '--from', image, '--any'],
+                       check=True)
+        print('payload', len(payload), 'capacity', len(original))
+        for name in assets:
+            put(src.parent / name, tmp / name)
+        (tmp / PREBUILT['SUMS_NAME']).write_text(woa.sha(image) + '  installer.img\n' + sums)
+        PREBUILT['verify_clean_prebuilt'](tmp)
+        for name in (*assets, 'installer.img', PREBUILT['SUMS_NAME']):
+            (tmp / name).replace(out / name)
+        put(multi / 'release.json', out / 'release.json')
+        print((out / PREBUILT['SUMS_NAME']).read_text())
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('work', type=Path)
+    parser.add_argument('--base', required=True, help='LAN URL for private media only, independent of the GitHub update feed')
+    parser.add_argument('--feed', help='HTTPS release list of a compatible multiboot distribution')
+    opts = parser.parse_args()
+    need(urllib.parse.urlparse(opts.base).scheme in ('http', 'https'), 'Expected media URL')
+    need(not opts.feed or opts.feed.startswith('https://'), 'Expected HTTPS feed')
+    build(opts.work.resolve(), opts.base.rstrip('/'), opts.feed)

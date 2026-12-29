@@ -25,7 +25,7 @@
 #define C_AMBER 0xF5B971
 #define C_PRESSED 0xC9CED8
 
-#define REPO_URL "github.com/yzddmr6/onepluspad-2pro-macos"
+#define REPO_URL "github.com/feei-111/onepluspad-2pro-multiboot"
 #define LINUX_URL "github.com/yzddmr6/onepluspad-2pro-mainline"
 
 /* ---- text ---- */
@@ -42,15 +42,15 @@ enum {
     S_CONFIRM_TITLE, S_CONFIRM_RESTORE, S_CONFIRM_INSTALLER, S_ERASE, S_KEEP,
     S_SIZES, S_CHANGE, S_LINUX_LATER, S_MINUTES, S_HOLD, S_STARTING, S_INSTALLING, S_UPDATING, S_RESTORING, S_ETA_MIN,
     S_CHANGE_NETWORK, S_STOPPING_DOWNLOAD,
-    S_ETA_LESS, S_CHARGER, S_DONE, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE, S_REBOOT, S_REBOOT_ANDROID,
+    S_ETA_LESS, S_CHARGER, S_DONE, S_DEPLOY, S_DEPLOY_NOTE, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE, S_REBOOT, S_REBOOT_ANDROID,
     S_REBOOT_MENU, S_REBOOT_IN, S_UNMARKED, S_CHECK_UPDATE, S_CHECKING, S_UP_TO_DATE, S_CHECK_ERR, S_ERR_TITLE, S_ERR_STEP,
     S_ERR_HELP_LOG, S_ERR_HELP, S_RETRY, S_POWEROFF, S_HOST_BUSY_TITLE, S_HOST_BUSY_NOTE, S_COUNT
 };
 
 static const char *const STR[S_COUNT][2] = {
-    [S_HEADER] = { "一加平板 2 Pro · macOS 安装", "OnePlus Pad 2 Pro · macOS Installer" },
+    [S_HEADER] = { "一加平板 2 Pro · 多系统安装", "OnePlus Pad 2 Pro · System Installer" },
     [S_FOOTER] = { "© yzddmr6 · " REPO_URL, "© yzddmr6 · " REPO_URL },
-    [S_HERO] = { "在这台平板上安装 macOS", "Install macOS on this tablet" },
+    [S_HERO] = { "在这台平板上安装系统", "Install a system on this tablet" },
     [S_PROJECT_VERSION] = { "项目版本 %s", "Project version %s" },
     [S_START] = { "开始", "Start" },
     [S_OTHER_LANG] = { "English", "中文" },
@@ -73,8 +73,8 @@ static const char *const STR[S_COUNT][2] = {
     [S_LAYOUT_TITLE] = { "选择布局", "Choose a layout" },
     [S_RESIZE] = { "调整大小", "Adjust sizes" },
     [S_RESIZE_TITLE] = { "分配空间", "Divide the storage" },
-    [S_RESIZE_NOTE] = { "拖动分隔条，或选一个系统输入数字，其余归 macOS。",
-                        "Drag a divider, or choose a system and enter its size. macOS takes the rest." },
+    [S_RESIZE_NOTE] = { "拖动分隔条，或选一个系统输入数字，最后一个系统使用剩余空间。",
+                        "Drag a divider, or choose a system and enter its size. The last system takes the rest." },
     [S_RANGE] = { "%d–%d GB", "%d–%d GB" },
     [S_REST] = { "其余空间", "The rest" },
     [S_REGION] = { "语言与地区", "Language and region" },
@@ -131,6 +131,9 @@ static const char *const STR[S_COUNT][2] = {
     [S_STOPPING_DOWNLOAD] = { "正在停止下载…", "Stopping download…" },
     [S_CHARGER] = { "请接上充电器，完成前不要关机。", "Keep the charger connected and do not power off until it finishes." },
     [S_DONE] = { "安装完成", "Installation complete" },
+    [S_DEPLOY] = { "已写入系统镜像", "System images written" },
+    [S_DEPLOY_NOTE] = { "重启后进入 Windows 安装环境。请在每次重启时选择 Windows，直到完成首次设置。",
+                        "Windows setup runs after restart. Choose Windows at each restart until setup finishes." },
     [S_RESTORED] = { "已恢复 Android", "Android restored" },
     [S_DONE_INSTALLER] = { "安装环境已更新", "Installer updated" },
     [S_INSTALLER_REBOOT_NOTE] = { "重启后会打开启动菜单，请选择“安装与更新”继续。没有选择时，平板照常启动默认系统。",
@@ -165,11 +168,12 @@ struct name { const char *id, *zh, *en; };
 
 static const struct name SYSTEM_NAMES[] = {
     { "android", "Android", "Android" }, { "linux", "Ubuntu", "Ubuntu" },
-    { "macos", "macOS", "macOS" }, { NULL, NULL, NULL },
+    { "windows", "Windows", "Windows" }, { "macos", "macOS", "macOS" }, { NULL, NULL, NULL },
 };
 static const struct name DATA_NAMES[] = {
     { "android_data", "Android 的应用和数据", "Android apps and data" },
     { "android_system", "Android 系统", "The Android system" },
+    { "windows_data", "Windows 的全部数据", "All Windows data" },
     { "macos_data", "macOS 的全部数据", "All macOS data" },
     { "linux_data", "Ubuntu 的全部数据", "All Ubuntu data" },
     { "all", "这台平板上的全部数据", "Everything on this tablet" },
@@ -188,8 +192,8 @@ static const struct name MODE_NAMES[] = {
 };
 static const struct name MODE_NOTES[] = {
     { "update", "数据全部保留，只换启动文件和内核", "Keeps all data; replaces the boot files and kernel" },
-    { "reinstall-macos", "清空 macOS，Android 和 Ubuntu 不动", "Erases macOS; Android and Ubuntu stay" },
-    { "install", "重新选择布局，清空全部数据，包括 Android 和 Ubuntu", "Choose a layout again; erases everything, Android and Ubuntu too" },
+    { "reinstall-macos", "仅清空 macOS，其他系统不动", "Erases macOS only" },
+    { "install", "重新选择布局，在确认页核对清空与保留的系统", "Review which systems will be erased on the confirmation screen" },
     { "restore-android", "移除 macOS，回到原厂 Android 布局", "Removes macOS and returns to the stock Android layout" },
     { NULL, NULL, NULL },
 };
@@ -345,7 +349,7 @@ static void frame(void)
 static cJSON *cur;
 static char cur_screen[32];
 static char sel_layout[64], sel_region[16];
-/* The systems of the selected layout, in the order of their partitions: what each gets, and the least it can. macOS is the last. */
+/* The systems of the selected layout, in the order of their partitions: what each gets, and the least it can. The last system receives the remaining space. */
 static struct { const char *id; int gb, least; } share[3];
 static int shares, resizable, resizing;
 /* The system whose number the keys enter, the number, and whether the next key starts it anew. */
@@ -581,6 +585,8 @@ static void build_welcome(const cJSON *m)
 
 static uint32_t part_color(const char *id)
 {
+    if (id && !strcmp(id, "windows"))
+        return 0x3A95EF;
     if (id && !strcmp(id, "macos"))
         return C_BDR_SEL;
     if (id && !strcmp(id, "android"))
@@ -662,7 +668,7 @@ static int total_gb(void)
     return all;
 }
 
-/* The most a system can be given: all that macOS can spare. */
+/* The most a system can be given: all that the last partition can spare. */
 static int most_gb(int i)
 {
     return share[i].gb + share[shares - 1].gb - share[shares - 1].least;
@@ -823,18 +829,19 @@ static void build_layouts(const cJSON *m)
 
     int i = 0;
     const cJSON *opt;
+    int dense = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(m, "options")) > 4;
     cJSON_ArrayForEach(opt, cJSON_GetObjectItemCaseSensitive(m, "options")) {
         const char *id = jstr(opt, "id");
-        if (!id || i >= 4)
+        if (!id || i >= 8)
             continue;
         int sel = !strcmp(id, sel_layout);
-        int cw = 1460, ch = 520;
-        lv_obj_t *card = box(root, M + (i % 2) * (cw + 72), 400 + (i / 2) * (ch + 56), cw, ch,
+        int cw = 1460, ch = dense ? 266 : 520;
+        lv_obj_t *card = box(root, M + (i % 2) * (cw + 72), 400 + (i / 2) * (ch + (dense ? 22 : 56)), cw, ch,
                              sel ? C_SEL : C_IDLE, sel ? C_BDR_SEL : C_BDR, sel ? 5 : 2, 32);
         lv_obj_set_clickable(card, true);
         lv_obj_add_event_cb(card, on_layout, LV_EVENT_CLICKED, (void *)id);
-        l = text(card, layout_text(id, b, sizeof b), F64, C_FG, 0);
-        lv_obj_set_pos(l, 64, 56);
+        l = text(card, layout_text(id, b, sizeof b), dense ? F52 : F64, C_FG, 0);
+        lv_obj_set_pos(l, 64, dense ? 18 : 56);
 
         const cJSON *parts = cJSON_GetObjectItemCaseSensitive(opt, "parts"), *p;
         double total = 0;
@@ -851,11 +858,11 @@ static void build_layouts(const cJSON *m)
                      name_of(SYSTEM_NAMES, cJSON_IsString(pid) ? pid->valuestring : "?"), (int)gb);
         }
         l = text(card, a, F44, C_MUTED, 0);
-        lv_obj_set_pos(l, 64, 170);
+        lv_obj_set_pos(l, 64, dense ? 94 : 170);
 
         int bw = cw - 128, x = 0, n = cJSON_GetArraySize(parts);
         k = 0;
-        lv_obj_t *bar = box(card, 64, ch - 64 - 64, bw, 64, C_WELL, -1, 0, 32);
+        lv_obj_t *bar = box(card, 64, dense ? 180 : ch - 128, bw, 64, C_WELL, -1, 0, 32);
         lv_obj_set_style_clip_corner(bar, true, 0);
         cJSON_ArrayForEach(p, parts) {
             const cJSON *pid = cJSON_GetArrayItem(p, 0), *v = cJSON_GetArrayItem(p, 1);
@@ -1447,6 +1454,7 @@ static void done_tick(lv_timer_t *t)
 static void build_done(const cJSON *m)
 {
     char a[128];
+    int windows = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "deploy_windows"));
     int restored = mode_is(m, "restore-android");
     int installer = mode_is(m, "update-installer");
     lv_obj_t *col = stack(root, LV_FLEX_FLOW_COLUMN, 40);
@@ -1455,9 +1463,9 @@ static void build_done(const cJSON *m)
     lv_obj_t *c = box(col, 0, 0, 200, 200, C_FG, -1, 0, 100);
     check(c, 200);
     box(col, 0, 0, 1, 20, -1, -1, 0, 0);
-    text(col, T(restored ? S_RESTORED : installer ? S_DONE_INSTALLER : S_DONE), F128, C_FG, 0);
-    if (installer) {
-        lv_obj_t *l = text(col, T(S_INSTALLER_REBOOT_NOTE), F52, C_MUTED, 2400);
+    text(col, T(restored ? S_RESTORED : installer ? S_DONE_INSTALLER : windows ? S_DEPLOY : S_DONE), F128, C_FG, 0);
+    if (installer || windows) {
+        lv_obj_t *l = text(col, T(windows ? S_DEPLOY_NOTE : S_INSTALLER_REBOOT_NOTE), F52, C_MUTED, 2400);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     }
     if (countdown > 0) {
@@ -1473,7 +1481,7 @@ static void build_done(const cJSON *m)
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     }
     box(col, 0, 0, 1, 60, -1, -1, 0, 0);
-    button(col, 720, 150, T(restored ? S_REBOOT_ANDROID : installer ? S_REBOOT_MENU : S_REBOOT), 1, on_reboot, NULL);
+    button(col, 720, 150, T(restored ? S_REBOOT_ANDROID : (installer || windows) ? S_REBOOT_MENU : S_REBOOT), 1, on_reboot, NULL);
 }
 
 /* ---- error ---- */

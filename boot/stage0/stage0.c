@@ -26,6 +26,8 @@ typedef char stage0_meta_off16[(__builtin_offsetof(struct stage0_meta, stage0_of
 typedef char stage0_meta_off24[(__builtin_offsetof(struct stage0_meta, orig_code1) == 24u) ? 1 : -1];
 typedef char stage0_meta_off32[(__builtin_offsetof(struct stage0_meta, uefi_offset) == 32u) ? 1 : -1];
 
+typedef char stage0_woa_off136[(__builtin_offsetof(struct stage0_meta, woa_offset) == 136u) ? 1 : -1];
+
 /* ---- Entry and PC-relative metadata/stack in .text ---- */
 __asm__(
 	".section .text,\"ax\",%progbits\n"
@@ -45,7 +47,14 @@ __asm__(
 	"	mov	sp, x9\n"
 	"	mov	x0, x19\n"
 	"	mov	x1, x26\n"
-	"	bl	stage0_main\n"		/* 0 = Android kernel, 1 = BootShim/UEFI */
+	"	mov	x2, x25\n"
+	"	bl	stage0_main\n"
+	"	cmp	w0, #2\n"
+	"	b.ne	.Lnormal\n"
+	"	ldr	w9, [x26, #136]\n"
+	"	add	x9, x25, x9\n"
+	"	b	.Ljump\n"
+	".Lnormal:\n"
 	"	cbz	w0, .Landroid\n"
 	".Luefi:\n"
 	"	ldr	x9, [x26, #32]\n"	/* uefi_offset */
@@ -74,6 +83,7 @@ __asm__(
 	"stage0_stack:\n"
 	"	.zero	8192\n"
 	"stage0_stack_end:\n"
+	"	.ascii	\"ERHAI-WOA-V1\"\n"
 	".previous\n");
 
 /* ---- MMIO & architected counter ---- */
@@ -344,7 +354,25 @@ static int check_el1_mmu_off(void)
 	return (sctlr & 1ULL) == 0ULL;
 }
 
-static __attribute__((used, noinline)) int stage0_main(const void *fdt, const struct stage0_meta *m)
+/* The Image header gives the end of the payload ABL loaded. Read it only on a WoA build. */
+static int woa_present(const struct stage0_meta *m, stage0_u64 base)
+{
+	stage0_u64 size;
+	const stage0_u32 *entry;
+
+	if (!m->woa_offset || (m->woa_offset & 0x1fffffu) || m->woa_bytes < 128u ||
+	    m->uefi_offset > m->woa_offset || m->uefi_size > m->woa_offset - m->uefi_offset)
+		return 0;
+	size = *(const stage0_u64 *)(base + 16u);
+	if (m->woa_offset >= size || m->woa_bytes > size - m->woa_offset)
+		return 0;
+	entry = (const stage0_u32 *)(base + m->woa_offset);
+	/* Erhai 20261223 BootShim uses ADR X1, +128 and B +60, followed by the FD. */
+	return entry[0] == 0x10000401u && entry[1] == 0x1400000fu &&
+	       entry[4] == m->woa_bytes - 128u && !entry[5] && entry[14] == 0x644d5241u;
+}
+
+static __attribute__((used, noinline)) int stage0_main(const void *fdt, const struct stage0_meta *m, stage0_u64 base)
 {
 	struct stage0_in in;
 	struct stage0_out out;
@@ -398,6 +426,16 @@ static __attribute__((used, noinline)) int stage0_main(const void *fdt, const st
 		clear_ok = stage0_sdam_request_clear(&sdam_io);
 	hf_flags = stage0_finalize_decision(&in, &out, clear_ok);
 
+	if (in.can_run && woa_present(m, base))
+		hf_flags |= STAGE0_HF_HAVE_WINDOWS;
+	if (stage0_windows_requested(&in, &out, hf_flags)) {
+		cache_clean_inval(m->splash_base, m->splash_size);
+		return STAGE0_DEST_WINDOWS;
+	}
+	if (out.target == STAGE0_ID_WINDOWS) {
+		out.target = STAGE0_ID_MENU;
+		hf_flags |= STAGE0_HF_FORCE_MENU;
+	}
 	if (out.dest == STAGE0_DEST_UEFI) {
 		cache_clean_inval(m->splash_base, m->splash_size);
 		if (m->mailbox_base) {

@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Preserve the release's rootfs as SquashFS. Stage only the UniXNU boot additions here.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+source=$(realpath "$1")
+out=$(realpath "$2")
+test "$(sha256sum < "$source" | cut -d' ' -f1)" = 161317c82f76e303eb10fe606e1aac55b8ec8d7670a9488c0bc93d35a58300d7
+root=$out/ubuntu-overlay
+mkdir -p "$out/media"
+unsquashfs -f -no-progress -no-xattrs -processors 4 -d "$root" "$source" var/lib/erhai/switch/ubuntu
+unsquashfs -f -no-progress -no-xattrs -processors 4 -d "$out/squash-tools" "$source" \
+  usr/bin/unsquashfs 'usr/lib/aarch64-linux-gnu/liblzo2.so*' 'usr/lib/aarch64-linux-gnu/liblz4.so*' \
+  usr/share/doc/squashfs-tools/copyright usr/share/doc/liblzo2-2/copyright usr/share/doc/liblz4-1/copyright
+mkdir -p "$root/etc"
+printf '%s\n' 'PARTLABEL=linux_rootfs / ext4 defaults,noatime 0 1' 'PARTLABEL=linux_data /home ext4 defaults,noatime 0 2' > "$root/etc/fstab"
+printf 'erhai\n' > "$root/etc/hostname"
+printf '127.0.0.1 localhost\n127.0.1.1 erhai\n::1 localhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
+cd "$repo"
+CC=aarch64-linux-gnu-gcc python3 -B tools/boot-switch/build.py --host "$out/ubuntu-switch" boards/erhai/board.toml -static
+(cd "$root/var/lib/erhai/switch/ubuntu" && sha256sum -c SHA256SUMS)
+DESTDIR="$root" BOOT_SWITCH_BIN="$out/ubuntu-switch" tools/boot-switch/linux/install
+for f in vmlinuz initrd.img dtb cmdline; do test -s "$root/boot/erhai/$f"; done
+tar --owner=0 --group=0 --numeric-owner -C "$root" -cf "$out/media/ubuntu-boot.tar" etc boot usr
+cp --reflink=auto "$source" "$out/media/ubuntu.squashfs"
