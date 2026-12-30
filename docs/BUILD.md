@@ -3,7 +3,7 @@
 
 [English](BUILD.en.md)
 
-> **T200 v1.0.2** 支持[平板安装器](INSTALL.md)和[绑定 Windows 介质](WINDOWS.md)。本 Fork 的发行附件无法通过下文电脑端 `tools/build bundle --prebuilt auto` 的源码兼容性校验。仅在布局不含 Windows 且需要该电脑端流程时，使用[上游 v1.0.1 指南](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.0.1/docs/BUILD.md)及同标签源码和附件。含 Windows 的布局请使用本 Fork。
+> **T200 v1.0.3** 支持[平板安装器](INSTALL.md)和[绑定 Windows 介质](WINDOWS.md)。本 Fork 的发行附件无法通过下文电脑端 `tools/build bundle --prebuilt auto` 的源码兼容性校验。仅在布局不含 Windows 且需要该电脑端流程时，使用[上游 v1.0.1 指南](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.0.1/docs/BUILD.md)及同标签源码和附件。含 Windows 的布局请使用本 Fork。
 
 本页写给开发者，讲电脑路线（在电脑上构建安装包、经 USB 从电脑安装、升级和恢复）、构建的要求和输入、各个构建目标和它们的产物。只是想装到平板上的，按[安装、升级与恢复](INSTALL.md)在平板上安装就够了。各部件为什么这样设计，见[架构](ARCHITECTURE.md)。
 
@@ -58,12 +58,12 @@ sudo udevadm control --reload
 ```sh
 mkdir -p ~/erhai-macos
 cd ~/erhai-macos
-git clone --branch v1.0.2 https://github.com/feei-111/onepluspad-2pro-multiboot.git
+git clone --branch v1.0.3 https://github.com/feei-111/onepluspad-2pro-multiboot.git
 cd onepluspad-2pro-multiboot
 cat VERSION
 ```
 
-本次预发布使用 **v1.0.2** 标签。多系统开发分支为 `windows-t200`。Windows 私有介质准备步骤见[部署说明](WINDOWS.md)。
+本次预发布使用 **v1.0.3** 标签。多系统开发分支为 `windows-t200`。Windows 私有介质准备步骤见[部署说明](WINDOWS.md)。
 
 后面所有命令都在源码目录里运行。本页的例子把下载缓存、构建输出和安装备份都放在 `~/erhai-macos` 下、源码目录之外：
 

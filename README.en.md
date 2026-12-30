@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # OnePlus Pad 2 Pro Multiboot · T200 preview
 
-**[Windows deployment guide (Chinese)](docs/WINDOWS.md) · [v1.0.2 prerelease assets](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.2)**
+**[Windows deployment guide (Chinese)](docs/WINDOWS.md) · [v1.0.3 prerelease assets](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.3)**
 
-This fork of yzddmr6’s macOS port adds Windows, Android + Windows, Android + macOS + Windows and Android + Ubuntu + Windows on OPD2413. A clean install erases existing user data. Windows installation requires locally prepared ARM64 media and a direct USB connection. On a T200 tablet we verified the Windows desktop, Adreno 830, touch, Wi-Fi, Bluetooth and speakers after staged repairs. For a clean installation, rebuild and bind the media with the v1.0.2 source and release assets.
+This fork of yzddmr6’s macOS port adds Windows, Android + Windows, Android + macOS + Windows and Android + Ubuntu + Windows on OPD2413. A clean install erases existing user data. Windows installation requires locally prepared ARM64 media and a direct USB connection. On a T200 tablet we verified the Windows desktop, Adreno 830, touch, Wi-Fi, Bluetooth and speakers after staged repairs. For a clean installation, rebuild and bind the media with the v1.0.3 source and release assets.
 
 The following documentation describes the upstream macOS port. For Windows layouts, follow the deployment guide above.
 
@@ -159,7 +159,7 @@ The computer runs one command, and everything else happens on the tablet's touch
 - A computer with Google's [Platform-Tools](https://developer.android.com/tools/releases/platform-tools) (`fastboot`), running Windows, macOS or Linux, with no Linux host required; a USB-C data cable
 - Wi‑Fi with internet access: the tablet downloads about 13 GiB of system files from Apple
 - A charger; installation does not start below 30% battery without one. Full requirements in [Preparation](docs/INSTALL.en.md#preparation)
-- The asset `installer.img` of this repository's [v1.0.2 prerelease](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.2)
+- The asset `installer.img` of this repository's [v1.0.3 prerelease](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.3)
 
 > Installing **erases all data on the tablet** (Android, Linux and macOS). Back it up first. [Updating on the tablet](docs/INSTALL.en.md#upgrade) keeps the files and settings on macOS.
 
@@ -187,7 +187,7 @@ Multi-boot, upgrades and restoring Android are covered in [Install, upgrade and 
 
 ### Install or upgrade with an AI agent
 
-For this fork, point your assistant to the [Windows deployment guide](docs/WINDOWS.md) and the [tablet installer](docs/INSTALL.en.md). Use the v1.0.2 source and assets together. For the original computer-based macOS workflow on layouts without Windows, follow the [upstream guide with its matching files](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.0.1/docs/AGENT-INSTALL.en.md).
+For this fork, point your assistant to the [Windows deployment guide](docs/WINDOWS.md) and the [tablet installer](docs/INSTALL.en.md). Use the v1.0.3 source and assets together. For the original computer-based macOS workflow on layouts without Windows, follow the [upstream guide with its matching files](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.0.1/docs/AGENT-INSTALL.en.md).
 
 ## Articles
 

@@ -3,6 +3,18 @@
 
 [中文](CHANGELOG.md)
 
+## 1.0.3
+
+2026-12-30
+
+The installer checks Windows media as soon as you continue from the layout screen. Existing systems do not need a reinstall.
+
+- Clean Windows installs now distinguish an unbound installer, an unavailable USB companion, an unreachable LAN service and mismatched files.
+- Reconnect and check again, or go back without losing the region and partition sizes. A successful check still requires manual confirmation before installation.
+- Windows layouts without macOS no longer show a 13 GiB download. LAN users can switch Wi-Fi networks after a failed check.
+
+See the [Windows deployment guide](docs/WINDOWS.md).
+
 ## 1.0.2
 
 2026-12-30

@@ -3,13 +3,13 @@
 
 本分支基于 [原 macOS 项目 v1.0.1](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/tag/v1.0.1)，保留上游的四种布局，并为 OPD2413 增加四种 Windows 布局。
 
-## 用 v1.0.2 准备 Windows 安装介质
+## 用 v1.0.3 准备 Windows 安装介质
 
 此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。512 GB 机型已通过分步修复进入 Windows 桌面，整合后的全新安装流程仍需实机验证。只查看分区预览时，请停在确认页。
 
 公开的 `installer.img` 支持启动安装界面、查看布局和接收此 Fork 的更新。Windows 全新安装还需要绑定本机介质。公开镜像移除了构建机的局域网地址和介质清单。未绑定时，Windows 全新安装会在分区前停止。
 
-从本仓库 [v1.0.2 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.2) 下载 v1.0.2 源码和同版本的七个附件。请重新生成本地介质，旧版安装包缺少此次修复。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.0.2/`。
+从本仓库 [v1.0.3 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.3) 下载 v1.0.3 源码和同版本的七个附件。请重新生成本地介质，旧版安装包缺少此次修复。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.0.3/`。
 
 准备以下本地输入。
 
@@ -18,7 +18,7 @@
 - 将 `MINGW_INCLUDE` 设为本机包含 `windows.h` 的 MinGW-w64 目录。将 `SERIAL` 设为平板的 fastboot 序列号。
 
 ```bash
-dist=../dist/v1.0.2
+dist=../dist/v1.0.3
 private=../private
 mkdir -p "$private/media"
 (cd "$dist" && sha256sum -c PREBUILT-SHA256SUMS)
@@ -42,11 +42,11 @@ python3 -B tools/woa/serve.py "$private" --serial "$SERIAL"
 
 ## Windows 介质检测
 
-包含此修复的安装器会在选择 Windows 布局并点击「继续」后检查安装文件。已发布的 v1.0.2 仍在确认安装后才检查。
+从 v1.0.3 起，选择包含 Windows 的全新安装布局并点击「继续」时，安装器会检查介质。旧版 v1.0.2 在确认安装后才检查。
 
 - 公开版提示「尚未绑定」时，请按上面的步骤从电脑启动绑定后的镜像。仅连接数据线无法补齐清单。
 - 已绑定的 USB 版找不到介质服务时，请直连电脑并启动 `serve.py`。电脑显示 `USB media ready` 后点「重新检测」。返回布局页时保留已选地区和容量。
-- 使用局域网介质服务时，先连接电脑所在的局域网。若文件不匹配，请确认电脑提供的是绑定时的同一套介质。
+- 使用局域网介质服务时，先连接电脑所在的局域网。连错网络时可点「更换网络或代理」。若文件不匹配，请确认电脑提供的是绑定时的同一套介质。
 - 纯 Windows、Android + Windows 和 Android + Ubuntu + Windows 通过 USB 获取介质时无需为此连接 Wi-Fi。含 macOS 的布局仍需联网获取 macOS 文件。
 
 重新检测通过后仍需手动确认安装。请保持介质服务运行，直到平板自动重启。
@@ -87,7 +87,7 @@ OPD2413，512 GB，16 GB 内存，4096 字节逻辑扇区。第 1 至 14 项边�
 
 ## 日常更新
 
-从 v1.0.1 升级时，先从启动菜单进入「安装与更新」，联网检查新版本并更新安装环境。重新进入新版安装器，含 macOS 的布局可继续选择保留数据的系统更新。仅更新安装环境不会改写 `boot_a` 或补装 Windows 驱动。已经修好显卡和驱动的设备无需重装。只需重新匹配已入库驱动的用户可直接使用上面的修复脚本。
+从 v1.0.1 或 v1.0.2 升级时，先从启动菜单进入「安装与更新」，联网检查新版本并更新安装环境。重新进入新版安装器，含 macOS 的布局可继续选择保留数据的系统更新。仅更新安装环境不会改写 `boot_a` 或补装 Windows 驱动。已经修好显卡和驱动的设备无需重装。只需重新匹配已入库驱动的用户可直接使用上面的修复脚本。
 
 「检查新版本」默认读取 `feei-111/onepluspad-2pro-multiboot` 的 GitHub Releases。安装器、校验清单和 macOS 移植组件使用这个仓库的版本附件。上游只用于开发时同步代码。没有符合条件的新版本时继续使用当前版本。平板会校验安装器摘要、版本和多系统标记，校验失败时保留原有菜单入口。
 
@@ -99,16 +99,17 @@ T200 初装时，电脑端介质服务提供与安装器匹配的安装环境和
 
 ## 维护者从上游基础镜像打包
 
-本 Fork 的 v1.0.2 使用原 macOS 项目 v1.0.1 的七个发行附件，放在 `inputs/v1.0.1/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
+本 Fork 的 v1.0.3 使用原 macOS 项目 v1.0.1 的七个发行附件，放在 `inputs/v1.0.1/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
 
 ```bash
 python3 -B tools/woa/package.py ../multiboot-work --public
 ```
 
-只发布 `../multiboot-work/dist/v1.0.2/` 中的七个文件。四个 macOS 预编译包沿用上游内容，支持 Windows 的启动组件位于安装器内部。Windows 全新安装按本文开头的步骤绑定用户自己的介质。
+只发布 `../multiboot-work/dist/v1.0.3/` 中的七个文件。四个 macOS 预编译包沿用上游内容，支持 Windows 的启动组件位于安装器内部。Windows 全新安装按本文开头的步骤绑定用户自己的介质。
 
 ## 已验证的范围
 
+- v1.0.3 的提示和重新检测已通过中英文界面测试与两轮模拟 USB 断连重连测试，尚未在平板上实测这一新流程。
 - 原版 WoA 和临时 Stage 0 直达分支均能由内置 ESP 启动只读探测版 WinPE，识别原有双系统 GPT。
 - 电脑测试包含 256/512 GB 的八个布局、四种新布局的模拟安装、T200 的模拟更新和重装、USB 伪终端完整传输以及 128 GiB NTFS 文件读回。
 - OPD2413 真机分步验证了正式菜单进入 Windows、Windows 桌面、macOS 自动登录、21 套驱动入库、触控、蓝牙、Wi-Fi、扬声器和 Adreno 830。修复后的正式 boot_a 已写入并回读，重启后设备管理器未见异常。
