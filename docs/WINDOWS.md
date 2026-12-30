@@ -3,13 +3,13 @@
 
 `main` 在[上游 macOS 正式版](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/latest)的四种布局之上，为 OPD2413 增加四种 Windows 布局。开发分支与已发布附件可能不同，安装时请使用同一发行标签的源码和附件。
 
-## 用 v1.0.3 准备 Windows 安装介质
+## 用 v1.1.0 准备 Windows 安装介质
 
 此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。512 GB 机型已通过分步修复进入 Windows 桌面，整合后的全新安装流程仍需实机验证。只查看分区预览时，请停在确认页。
 
 公开的 `installer.img` 支持启动安装界面、查看布局和接收此 Fork 的更新。Windows 全新安装还需要绑定本机介质。公开镜像移除了构建机的局域网地址和介质清单。未绑定时，Windows 全新安装会在分区前停止。
 
-从本仓库 [v1.0.3 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.3) 下载 v1.0.3 源码和同版本的七个附件。请重新生成本地介质，旧版安装包缺少此次修复。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.0.3/`。
+从本仓库 [v1.1.0 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.1.0) 下载 v1.1.0 源码和同版本的七个附件。请使用同一版本的附件生成并绑定本地介质。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.1.0/`。
 
 准备以下本地输入。
 
@@ -18,7 +18,7 @@
 - 将 `MINGW_INCLUDE` 设为本机包含 `windows.h` 的 MinGW-w64 目录。将 `SERIAL` 设为平板的 fastboot 序列号。
 
 ```bash
-dist=../dist/v1.0.3
+dist=../dist/v1.1.0
 private=../private
 mkdir -p "$private/media"
 (cd "$dist" && sha256sum -c PREBUILT-SHA256SUMS)
@@ -87,7 +87,7 @@ OPD2413，512 GB，16 GB 内存，4096 字节逻辑扇区。第 1 至 14 项边�
 
 ## 日常更新
 
-从 v1.0.1 或 v1.0.2 升级时，先从启动菜单进入「安装与更新」，联网检查新版本并更新安装环境。重新进入新版安装器，含 macOS 的布局可继续选择保留数据的系统更新。仅更新安装环境不会改写 `boot_a` 或补装 Windows 驱动。已经修好显卡和驱动的设备无需重装。只需重新匹配已入库驱动的用户可直接使用上面的修复脚本。
+从 v1.0.1、v1.0.2 或 v1.0.3 升级时，先从启动菜单进入「安装与更新」，联网检查新版本并更新安装环境。重新进入新版安装器，含 macOS 的布局可继续选择保留数据的系统更新。仅更新安装环境不会改写 `boot_a` 或补装 Windows 驱动。已经修好显卡和驱动的设备无需重装。只需重新匹配已入库驱动的用户可直接使用上面的修复脚本。
 
 「检查新版本」默认读取 `feei-111/onepluspad-2pro-multiboot` 的 GitHub Releases。安装器、校验清单和 macOS 移植组件使用这个仓库的版本附件。上游只用于开发时同步代码。没有符合条件的新版本时继续使用当前版本。平板会校验安装器摘要、版本和多系统标记，校验失败时保留原有菜单入口。
 
@@ -107,7 +107,7 @@ T200 初装时，电脑端介质服务提供与安装器匹配的安装环境和
 
 ## 维护者从上游基础镜像打包
 
-从 `tools/woa/package.py` 读取 `UPSTREAM_VERSION`，将该版上游的七个发行附件放在工作目录的 `inputs/v<上游版本>/`。例如本 Fork 的 v1.0.3 使用 `inputs/v1.0.1/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
+从 `tools/woa/package.py` 读取 `UPSTREAM_VERSION`，将该版上游的七个发行附件放在工作目录的 `inputs/v<上游版本>/`。例如本 Fork 的 v1.1.0 使用 `inputs/v1.1.0/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
 
 ```bash
 python3 -B tools/woa/package.py ../multiboot-work --public
@@ -117,6 +117,7 @@ python3 -B tools/woa/package.py ../multiboot-work --public
 
 ## 已验证的范围
 
+- v1.1.0 已通过 14 组相关主机测试、公开与绑定镜像校验和两轮模拟 USB 断连重连。T200 真机升级仍待验证。
 - v1.0.3 的提示和重新检测已通过中英文界面测试与两轮模拟 USB 断连重连测试，尚未在平板上实测这一新流程。
 - 原版 WoA 和临时 Stage 0 直达分支均能由内置 ESP 启动只读探测版 WinPE，识别原有双系统 GPT。
 - 电脑测试包含 256/512 GB 的八个布局、四种新布局的模拟安装、T200 的模拟更新和重装、USB 伪终端完整传输以及 128 GiB NTFS 文件读回。

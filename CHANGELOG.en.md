@@ -7,6 +7,8 @@
 
 2026-12-30
 
+**T200 multiboot prerelease** integrates upstream v1.1.0 and retains Windows boot and media checks. If the LAN media service disconnects after confirmation but before partitioning, you can return to the layout screen from network selection. An upgrade on a T200 tablet remains untested.
+
 This release improves reliability and everyday use. The desktop, the lock screen and the login window share one on-screen keyboard, which splits in two in landscape; the power key with a volume key takes a screenshot; the touch screen no longer reacts to a closed keyboard cover while an external display is in use. XProtect runs again, and text recognition in Photos and Live Text works again. "Hey Siri" is a new option.
 
 **On-screen keyboard, keyboard cover and pen**
