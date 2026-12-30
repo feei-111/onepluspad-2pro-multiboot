@@ -20,6 +20,7 @@ sys.path.insert(0, str(REPO / 'tools/installer'))
 import woa
 from layout import need
 
+UPSTREAM_VERSION = '1.0.1'
 UPSTREAM = '03c5cf4582ede520682f8ba51f135dd3af06bcf04d93bc46b5170aef1fe27802'
 HOOK = runpy.run_path(str(REPO / 'tools/boot-hook.py'))
 BUILDER = runpy.run_path(str(REPO / 'tools/installer-build'))
@@ -86,17 +87,20 @@ def configure_release(root, version):
     info = json.loads(release.read_text())
     own = root / 'etc/erhai-installer.json'
     data = json.loads(own.read_text())
-    need(info['version'] == data['version'] == version, 'Mismatched installer version')
-    info.update(assets=assets)
-    data.update(url=assets + '/installer.img', channel=woa.CHANNEL)
+    src_version = root / 'opt/erhai/src/VERSION'
+    need(info['version'] == data['version'] == src_version.read_text().strip() == UPSTREAM_VERSION,
+         'Mismatched upstream installer version')
+    src_version.write_text(version + '\n')
+    info.update(version=version, assets=assets)
+    data.update(version=version, url=assets + '/installer.img', channel=woa.CHANNEL)
     release.write_text(json.dumps(info) + '\n')
     own.write_text(json.dumps(data) + '\n')
 
 
 def build(work, base, feed=None):
     version = (REPO / 'VERSION').read_text().strip()
-    src = work / 'inputs' / ('v' + version) / 'installer.img'
-    need(woa.sha(src) == UPSTREAM and version == '1.0.1', 'Wrong base installer')
+    src = work / 'inputs' / ('v' + UPSTREAM_VERSION) / 'installer.img'
+    need(woa.sha(src) == UPSTREAM, 'Wrong base installer')
     original = src.read_bytes()
     HOOK['parse_avb_footer'](original)
     boot = HOOK['read_v2_boot'](original)
@@ -104,8 +108,8 @@ def build(work, base, feed=None):
     original_hash = hashlib.sha256(boot['ramdisk']).hexdigest().encode()
     need(original_hash in boot['cmdline'], 'Wrong upstream ramdisk digest')
     media = work / 'private/media'
-    out = work / 'private/release'
-    out.mkdir(exist_ok=True)
+    out = work / 'private/release' if base else work / 'dist' / ('v' + version)
+    out.mkdir(parents=True, exist_ok=bool(base))
     with tempfile.TemporaryDirectory(dir=work / 'private') as name:
         tmp = Path(name)
         root = tmp / 'root'
@@ -135,9 +139,11 @@ def build(work, base, feed=None):
         for file in woa.ROLES.values():
             put(files.get(file, work / 'firmware' / file), multi / file)
         (multi / 'overlay.json').write_text(json.dumps(patch, sort_keys=True))
-        manifest = dict(channel=woa.CHANNEL, version=version, base=base, feed=feed or PREBUILT['RELEASES_API'], edition='ARM64-Pro-3',
-                        wim_sha256=woa.sha(work / 'private/windows/sources/install.wim'),
-                        sha256={p: woa.sha(multi / p) for p in woa.ROLES.values()}, media=catalog(media))
+        manifest = dict(channel=woa.CHANNEL, version=version, feed=feed or PREBUILT['RELEASES_API'],
+                        sha256={p: woa.sha(multi / p) for p in woa.ROLES.values()})
+        if base:
+            manifest.update(base=base, edition='ARM64-Pro-3', media=catalog(media),
+                            wim_sha256=woa.sha(work / 'private/windows/sources/install.wim'))
         (multi / 'release.json').write_text(json.dumps(manifest, sort_keys=True))
         for key in woa.WINDOWS_LAYOUTS:
             woa.boot_inputs(key, multi)
@@ -149,6 +155,15 @@ def build(work, base, feed=None):
              'Incomplete release checksum list')
         for name, digest in assets.items():
             need(woa.sha(src.parent / name) == digest, 'Wrong release asset ' + name)
+        # The four macOS archives keep their original component identities.
+        name = PREBUILT['MANIFEST_NAME']
+        prebuilt = json.loads((src.parent / name).read_text())
+        need(prebuilt['version'] == UPSTREAM_VERSION, 'Mismatched base prebuilt manifest')
+        prebuilt.update(version=version, upstream_version=UPSTREAM_VERSION)
+        (tmp / name).write_text(json.dumps(prebuilt, indent=2, sort_keys=True) + '\n')
+        assets[name] = woa.sha(tmp / name)
+        sums = ''.join(f'{digest}  {file}\n' for file, digest in assets.items())
+        (dest / 'prebuilt.sha256').write_text(sums)
         archive = tmp / 'installer.cpio'
         BUILDER['newc'](root, archive)
         ramdisk = lzma.compress(archive.read_bytes(), format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, preset=6)
@@ -164,22 +179,25 @@ def build(work, base, feed=None):
         subprocess.run([sys.executable, REPO / 'boot/installer/erhai-self-image', tmp / 'check', '--from', image, '--any'],
                        check=True)
         print('payload', len(payload), 'capacity', len(original))
-        for name in assets:
+        for name in PREBUILT['ARCHIVE_NAMES'].values():
             put(src.parent / name, tmp / name)
         (tmp / PREBUILT['SUMS_NAME']).write_text(woa.sha(image) + '  installer.img\n' + sums)
         PREBUILT['verify_clean_prebuilt'](tmp)
         for name in (*assets, 'installer.img', PREBUILT['SUMS_NAME']):
             (tmp / name).replace(out / name)
-        put(multi / 'release.json', out / 'release.json')
+        if base:
+            put(multi / 'release.json', out / 'release.json')
         print((out / PREBUILT['SUMS_NAME']).read_text())
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work', type=Path)
-    parser.add_argument('--base', required=True, help='LAN URL for private media only, independent of the GitHub update feed')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--public', action='store_true', help='Build the seven public assets without private media')
+    mode.add_argument('--base', help='LAN URL for private media only, independent of the GitHub update feed')
     parser.add_argument('--feed', help='HTTPS release list of a compatible multiboot distribution')
     opts = parser.parse_args()
-    need(urllib.parse.urlparse(opts.base).scheme in ('http', 'https'), 'Expected media URL')
-    need(not opts.feed or opts.feed.startswith('https://'), 'Expected HTTPS feed')
-    build(opts.work.resolve(), opts.base.rstrip('/'), opts.feed)
+    need(opts.public or urllib.parse.urlparse(opts.base).scheme in ('http', 'https'), 'Expected media URL')
+    need(not opts.feed or (opts.base and opts.feed.startswith('https://')), 'Custom HTTPS feed requires private media')
+    build(opts.work.resolve(), opts.base.rstrip('/') if opts.base else None, opts.feed)

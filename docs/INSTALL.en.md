@@ -63,7 +63,7 @@ fastboot -s SERIAL getvar unlocked 2>&1
 
 ### Starting the installer
 
-Download the asset `installer.img` of this repository's [v1.0.1 prerelease](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.1). With the tablet in fastboot and connected, run:
+Download the asset `installer.img` of this repository's [v1.0.2 prerelease](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.0.2). With the tablet in fastboot and connected, run:
 
 ```sh
 fastboot -s SERIAL boot installer.img

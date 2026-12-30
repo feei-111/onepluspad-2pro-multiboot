@@ -104,6 +104,31 @@ class Layouts(unittest.TestCase):
                 woa.check_ntfs(invalid, p)
 
 
+class Release(unittest.TestCase):
+    def test_fork_version_and_update_urls(self):
+        pack = runpy.run_path(str(woa.HOOK.parent / 'woa/package.py'))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            release = root / 'opt/erhai/release.json'
+            own = root / 'etc/erhai-installer.json'
+            src = root / 'opt/erhai/src/VERSION'
+            for path in (release, own, src):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            upstream = pack['UPSTREAM_VERSION']
+            release.write_text(json.dumps(dict(version=upstream, macos='test')))
+            own.write_text(json.dumps(dict(version=upstream, kernel_sha256='test')))
+            src.write_text('wrong')
+            with self.assertRaisesRegex(ValueError, 'upstream installer version'):
+                pack['configure_release'](root, '9.8.7')
+            src.write_text(upstream)
+            pack['configure_release'](root, '9.8.7')
+            base = 'https://github.com/feei-111/onepluspad-2pro-multiboot/releases/download/v9.8.7'
+            self.assertEqual(src.read_text().strip(), '9.8.7')
+            self.assertEqual(json.loads(release.read_text()), dict(version='9.8.7', macos='test', assets=base))
+            self.assertEqual(json.loads(own.read_text()), dict(version='9.8.7', kernel_sha256='test',
+                             url=base + '/installer.img', channel=woa.CHANNEL))
+
+
 class ErhaiFirmware(unittest.TestCase):
     @staticmethod
     def fixture():

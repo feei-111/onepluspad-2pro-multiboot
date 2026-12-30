@@ -3,6 +3,17 @@
 
 [中文](CHANGELOG.md)
 
+## 1.0.2
+
+2026-12-30
+
+This prerelease updates the OPD2413 multiboot installer. The macOS base stays at 27.3.1 (26C91).
+
+- Correct the GPU declaration in the WoA firmware so Windows detects Adreno 830.
+- Use WinRE from the owner's Windows 11 Pro ARM64 image for offline driver installation and check all 21 INF files. Verify boot targets by partition ID and set the BCD system flags required at first boot.
+- Provide a [device repair procedure](docs/WINDOWS.md) for Wi-Fi, audio, thermal control and sensors. Rebuild clean installation media with the source and assets from this release.
+- The individual repairs were verified on T200 hardware. The combined clean installation and cross-version upgrade still need hardware validation.
+
 ## 1.0.1
 
 2026-12-29
