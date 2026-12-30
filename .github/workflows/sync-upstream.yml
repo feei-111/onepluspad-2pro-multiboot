@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+name: Sync upstream stable
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+concurrency:
+  group: sync-upstream-stable
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  sync:
+    if: github.repository == 'feei-111/onepluspad-2pro-multiboot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge the latest stable release or open a conflict PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/sync-upstream
