@@ -32,6 +32,10 @@ ESP_NAME = 'macos_esp'
 NVRAM_NAME = 'macos_nvram'
 LINUX_ROOTFS_NAME = 'linux_rootfs'
 MACOS_NAME = 'macos'
+# The boot partitions of slot A an installation backs up and restores, and the bootloader's, which are only kept beside them:
+# a tablet upgraded past its fastboot has nothing else of its own to return to.
+TRIPLET = ('boot_a', 'init_boot_a', 'vendor_boot_a')
+BOOTLOADER = ('abl_a', 'abl_b', 'engineering_cdt_a', 'engineering_cdt_b')
 MENU_LAYOUTS = runpy.run_path(str(REPO / 'boot/menu/config.py'))
 # The legacy host bundles always include a complete macOS disk and FAT image.
 LAYOUT_SYSTEMS = MENU_LAYOUTS['LAYOUTS']
@@ -51,6 +55,13 @@ WINRE_FLAGS = '8000000000000001'
 LEAST_GIB['windows'] = 65
 TYPES = {'win_msr': MSR, 'windows': BASIC, 'winre': RECOVERY, 'userdata': ANDROID, LINUX_ROOTFS_NAME: LINUX, 'linux_data': LINUX,
          ESP_NAME: EFI, NVRAM_NAME: NVRAM, MACOS_NAME: APFS}
+
+
+def names():
+    """The partitions as boot/installer/init and device name them, in shell variables (/etc/installer-board)."""
+    return ''.join(f"{key}='{value}'\n" for key, value in dict(
+        BOOT=' '.join(TRIPLET), BOOTLOADER=' '.join(BOOTLOADER), NEEDED=' '.join(('super', 'persist', *TRIPLET)),
+        ESP=ESP_NAME, NVRAM=NVRAM_NAME, NVRAM_TYPE=NVRAM, LINUX_ROOTFS=LINUX_ROOTFS_NAME).items())
 
 
 def need(condition, message):
@@ -95,6 +106,14 @@ def identify(table):
     known = ', '.join(f'{v["product"]} {v["super_last_lba"]}' for v in VARIANTS.values())
     raise ValueError(f'The GPT matches no supported model: super ends at sector {super_.last} ({known}); '
                      'nothing was written')
+
+
+def product(tablet, projects):
+    """The name TABLET, the GPT's model, is sold under; None where that takes a project ID and this boot gave none."""
+    named = tablet.get('products', {})
+    if named and not projects:
+        return None
+    return next((named[p] for p in projects or () if p in named), tablet['product'])
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # OPD2413 多系统安装与实测记录
 
-本分支基于 [原 macOS 项目 v1.0.1](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/tag/v1.0.1)，保留上游的四种布局，并为 OPD2413 增加四种 Windows 布局。
+`main` 在[上游 macOS 正式版](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/latest)的四种布局之上，为 OPD2413 增加四种 Windows 布局。开发分支与已发布附件可能不同，安装时请使用同一发行标签的源码和附件。
 
 ## 用 v1.0.3 准备 Windows 安装介质
 
@@ -97,15 +97,23 @@ T200 初装时，电脑端介质服务提供与安装器匹配的安装环境和
 
 保留数据更新 macOS 时使用已有系统盘，按上游事务更新系统组件和受管的 EFI 文件。重装 macOS 时保留微软目录、ARM64 默认引导和已有分区。原版电脑安装包仍只用于旧四种布局，不能拿旧的 258.96 GiB 系统盘覆盖 T200。
 
+## 同步上游正式版
+
+[Sync upstream stable](https://github.com/feei-111/onepluspad-2pro-multiboot/actions/workflows/sync-upstream.yml) 每六小时检查一次，也可在 GitHub Actions 中选择 `main` 手动运行。任务按上游最新正式 Release 的标签同步，跳过预发布版和未发布提交。同步源码不会发布新版本或触发平板升级。
+
+- `upstream` 保留上游原始提交。无冲突时，任务将该提交合入 `main`，同步安装器版本和 SHA-256。
+- 遇到冲突时，任务从对应的上游提交创建 `sync/upstream-v…` 分支和一个 PR。`main` 保持原样，后续任务等待这个 PR 处理完毕。
+- 人工或 AI 可按 PR 内的命令将 `origin/main` 合入 PR 分支，处理冲突后核对 `tools/woa/package.py` 的版本和摘要。测试通过后用 **Create a merge commit** 合并，保留上游提交历史。仅关闭 PR 会让下次检查重新尝试。
+
 ## 维护者从上游基础镜像打包
 
-本 Fork 的 v1.0.3 使用原 macOS 项目 v1.0.1 的七个发行附件，放在 `inputs/v1.0.1/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
+从 `tools/woa/package.py` 读取 `UPSTREAM_VERSION`，将该版上游的七个发行附件放在工作目录的 `inputs/v<上游版本>/`。例如本 Fork 的 v1.0.3 使用 `inputs/v1.0.1/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
 
 ```bash
 python3 -B tools/woa/package.py ../multiboot-work --public
 ```
 
-只发布 `../multiboot-work/dist/v1.0.3/` 中的七个文件。四个 macOS 预编译包沿用上游内容，支持 Windows 的启动组件位于安装器内部。Windows 全新安装按本文开头的步骤绑定用户自己的介质。
+只发布 `../multiboot-work/dist/v<本仓库版本>/` 中的七个文件，版本号由源码根目录的 `VERSION` 给出。四个 macOS 预编译包沿用上游内容，支持 Windows 的启动组件位于安装器内部。Windows 全新安装按本文开头的步骤绑定用户自己的介质。
 
 ## 已验证的范围
 

@@ -20,8 +20,8 @@ sys.path.insert(0, str(REPO / 'tools/installer'))
 import woa
 from layout import need
 
-UPSTREAM_VERSION = '1.0.1'
-UPSTREAM = '03c5cf4582ede520682f8ba51f135dd3af06bcf04d93bc46b5170aef1fe27802'
+UPSTREAM_VERSION = '1.1.0'
+UPSTREAM = 'b50185bc977ec77c1ac256064fd006507e7a89118f4608d37904f1f247d34580'
 HOOK = runpy.run_path(str(REPO / 'tools/boot-hook.py'))
 BUILDER = runpy.run_path(str(REPO / 'tools/installer-build'))
 PREBUILT = runpy.run_path(str(REPO / 'tools/build-support/prebuilt.py'))
