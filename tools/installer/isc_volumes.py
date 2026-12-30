@@ -41,7 +41,7 @@ def write_store(shell, device, update, steps, wrote=None):
 def macos_device(shell):
     """The macos partition, by its name and type in a partition table that is one of ours."""
     table = parse(shell.run('installer-device inspect', quiet=True))
-    need(validate(table).endswith('macos'), 'macOS is not installed here')
+    need('macos' in validate(table), 'macOS is not installed here')
     return CFG['disk'] + str(table.part(MACOS_NAME).number)
 
 

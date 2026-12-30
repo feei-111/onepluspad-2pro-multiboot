@@ -34,6 +34,7 @@ extern EFI_GUID gSiliciumEntryArgHobGuid;
 
 STATIC BOOLEAN              mHandoffSeen;
 STATIC BOOLEAN              mHaveAndroid;
+STATIC BOOLEAN              mHaveWindows;
 STATIC stage0_u32           mInstalledOs;
 STATIC struct boot_guard    mGuard;
 STATIC BOOLEAN              mHasMacosPrev;
@@ -271,9 +272,11 @@ VOID ErhaiEnterTerminal(VOID)
     ErhaiEnterTerminalState(GetEntryMailbox(), "Menu");
 }
 
-EFI_STATUS ErhaiBootActionAndroid(VOID)
+STATIC EFI_STATUS RequestAfterReset(unsigned Target)
 {
-    if (mHandoffSeen && !mHaveAndroid) {
+    if (Target == STAGE0_ID_WINDOWS && !stage0_os_installed(mInstalledOs, Target))
+        return EFI_NOT_FOUND;
+    if (Target == STAGE0_ID_ANDROID && mHandoffSeen && !mHaveAndroid) {
         MenuCheckpoint("Menu android unavailable: no Android kernel\n");
         return EFI_NOT_FOUND;
     }
@@ -281,21 +284,33 @@ EFI_STATUS ErhaiBootActionAndroid(VOID)
     UINT16                Apid = 0;
     EFI_STATUS            Status = ErhaiSdamInit(&Sdam, &Apid);
     if (EFI_ERROR(Status)) {
-        MenuCheckpoint("Menu android unavailable: no SDAM2\n");
+        MenuCheckpoint("Menu boot request: no SDAM2\n");
         return EFI_UNSUPPORTED;
     }
-    // Only stage 0 clears the one-shot request before jumping to Android.
-    if (stage0_sdam_request_write(&Sdam, STAGE0_ID_ANDROID) != 0) {
-        MenuCheckpoint("Menu android failed: SDAM2 read-back\n");
+    // Only Stage 0 consumes a successful one-shot request.
+    if (stage0_sdam_request_write(&Sdam, Target) != 0) {
+        (VOID)stage0_sdam_request_clear(&Sdam);
+        MenuCheckpoint("Menu boot request failed: SDAM2 read-back\n");
         return EFI_DEVICE_ERROR;
     }
     struct boot_guard_io Guard;
     if (!EFI_ERROR(ErhaiGuardInit(&Guard))) {
         (VOID)boot_guard_clear_launcher(&Guard);
     }
-    MenuCheckpoint("Menu android request written\n");
+    MenuCheckpoint(Target == STAGE0_ID_WINDOWS ? "Menu Windows request written\n" : "Menu android request written\n");
     gRT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, NULL);
+    (VOID)stage0_sdam_request_clear(&Sdam);
     return EFI_DEVICE_ERROR;
+}
+
+EFI_STATUS ErhaiBootActionAndroid(VOID)
+{
+    return RequestAfterReset(STAGE0_ID_ANDROID);
+}
+
+EFI_STATUS ErhaiBootActionWindows(VOID)
+{
+    return RequestAfterReset(STAGE0_ID_WINDOWS);
 }
 
 EFI_STATUS ErhaiBootActionFastboot(VOID)
@@ -333,6 +348,11 @@ STATIC stage0_u32 ProbeInstalledOs(
     }
 
     if (MacosVol != NULL) {
+        Probe.have_windows = mHaveWindows;
+        if (mHaveWindows) {
+            Probe.has_windows_loader = UniXNUFileExists(MacosVol, L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi");
+            Probe.has_windows_bcd = UniXNUFileExists(MacosVol, L"\\EFI\\Microsoft\\Boot\\BCD");
+        }
         Probe.has_macos_bin  = UniXNUFileExists(MacosVol, DARWIN_BUNDLE_PATH) ? 1 : 0;
         Probe.has_macos_prev = UniXNUFileExists(MacosVol, DARWIN_PREV_BUNDLE_PATH) ? 1 : 0;
     }
@@ -381,6 +401,7 @@ VOID ErhaiApplyStage0Handoff(UNIXNU_CONFIG *Config)
     mCountedCurrentEntry = FALSE;
     mHandoffSeen         = FALSE;
     mHaveAndroid         = FALSE;
+    mHaveWindows         = FALSE;
     mInstalledOs         = 0U;
     mHasMacosPrev        = FALSE;
     boot_guard_zero(&mGuard);
@@ -395,6 +416,7 @@ VOID ErhaiApplyStage0Handoff(UNIXNU_CONFIG *Config)
     volatile void *Mailbox = ERHAI_MAILBOX_BASE != 0 ? (volatile void *)(UINTN)ERHAI_MAILBOX_BASE : NULL;
     if (Mailbox != NULL && stage0_handoff_consume(Mailbox, &Handoff)) {
         mHandoffSeen = TRUE;
+        mHaveWindows = (Handoff.flags & STAGE0_HF_HAVE_WINDOWS) != 0;
         mHaveAndroid = (Handoff.flags & STAGE0_HF_HAVE_ANDROID) != 0;
 
         CHAR8 Line[144];
@@ -428,7 +450,8 @@ VOID ErhaiApplyStage0Handoff(UNIXNU_CONFIG *Config)
     mInstalledOs = ProbeInstalledOs(Config, mHaveAndroid, &mHasMacosPrev);
     {
         CHAR8 Line[96];
-        AsciiSPrint(Line, sizeof(Line), "Menu installed%a%a%a%a (0x%x)\n",
+        AsciiSPrint(Line, sizeof(Line), "Menu installed%a%a%a%a%a (0x%x)\n",
+                    stage0_os_installed(mInstalledOs, STAGE0_ID_WINDOWS) ? " windows" : "",
                     stage0_os_installed(mInstalledOs, STAGE0_ID_MACOS)   ? " macos"   : "",
                     stage0_os_installed(mInstalledOs, STAGE0_ID_LINUX)   ? " linux"   : "",
                     stage0_os_installed(mInstalledOs, STAGE0_ID_ANDROID) ? " android" : "",

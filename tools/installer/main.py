@@ -28,7 +28,7 @@ from layout import (
     BOOTLOADER,
     CFG,
     GIB,
-    LAYOUT_SYSTEMS,
+    ALL_SYSTEMS as LAYOUT_SYSTEMS,
     LAYOUTS,
     LINUX_ROOTFS_NAME,
     MACOS_NAME,
@@ -496,6 +496,10 @@ class Installer:
             'when it is run again with the --work directory it was started with; if that is refused too, put back the boot_a it '
             f'saved there, in bootloader fastboot, and run update again:\n  {restore}')
 
+    def woa_path(self):
+        if 'windows' in LAYOUT_SYSTEMS[self.manifest['layout']]:
+            return self.file('woa_uefi')
+
     def keeps_boot(self, boot):
         """Keep a matching boot_a. Only installation can start from an unhooked image."""
         hook = runpy.run_path(str(HOOK_TOOL))
@@ -513,7 +517,9 @@ class Installer:
         need(hooked['have_android'] == android,
              f'boot_a {"holds the" if not android else "has no"} Android kernel, and layout {layout} would '
              f'{"drop" if not android else "add"} it; give the installed layout')
-        return hook['is_hooked_with'](data, stage0_path=self.file('stage0'), uefi_path=self.file('uefi_esp'),
+        need(bool(hooked.get('woa_offset')) == ('windows' in LAYOUT_SYSTEMS[layout]),
+             'Windows boot payload and the selected layout disagree')
+        return hook['is_hooked_with'](data, woa_path=self.woa_path(), stage0_path=self.file('stage0'), uefi_path=self.file('uefi_esp'),
                                       board_path=self.board_toml, gop_path=self.gop_toml)
 
     def resume_command(self):
@@ -527,6 +533,7 @@ class Installer:
         # Keeping Android and Linux: no partition moves or changes and userdata and metadata are not erased; boot_a is
         # written only when this bundle would change it, as update does.
         keep = getattr(self.args, 'keep_android_linux', False)
+        need('windows' not in self.existing, 'Use the multiboot tablet installer to change a Windows layout')
         self.validate_bundle()
         self.check_memory()
         need(self.manifest.get('layout') == self.args.layout, 'Bundle was built for a different layout')
@@ -717,6 +724,7 @@ class Installer:
             os.close(fd)
 
     def resume(self):
+        need('windows' not in self.existing, 'Resume the Windows layout in the tablet installer')
         self.validate_bundle()
         self.state = json.loads((self.work / 'install-state.json').read_text())
         need(self.state['serial'] == self.args.serial and
@@ -1153,7 +1161,8 @@ class Installer:
              'nothing was written')
         installed = self.installed_version()
         systems = LAYOUT_SYSTEMS[self.manifest['layout']]
-        need((self.existing == 'linux-macos') == ('linux' in systems), 'Linux presence differs from bundle layout')
+        need(('windows' in self.existing) == ('windows' in systems), 'Windows presence differs from bundle layout')
+        need(('linux' in self.existing) == ('linux' in systems), 'Linux presence differs from bundle layout')
         self.check_slot('android' in systems, keep=True)
         need(self.table.part(MACOS_NAME).size == self.manifest['store_bytes'], 'macos partition size differs from bundle')
         system = self.installed_system()
@@ -1245,6 +1254,7 @@ class Installer:
                 self.work.mkdir(parents=True, exist_ok=True)
                 boot_target = self.work / 'boot-target.img'
                 runpy.run_path(str(HOOK_TOOL))['hook_boot_image'](
+                    woa_path=self.woa_path(),
                     android_path=boot_backup if have_android else None,
                     no_android=not have_android,
                     stage0_path=self.file('stage0'),
@@ -1413,7 +1423,7 @@ class Installer:
         place = lambda table: [(p.number, p.first, p.last, p.name, p.guid) for p in table.parts[:14]]
         need(place(saved) == place(self.table), 'Protected partitions differ from backup')
         saved.parts[:14] = self.table.parts[:14]
-        return stock(saved) if kind.endswith('macos') else saved
+        return stock(saved) if 'macos' in kind or 'windows' in kind else saved
 
     def original_boot(self, backup, record):
         """The directory of the boot images that go with the Android in slot A; None for one in slot B, which has its own."""
@@ -1442,7 +1452,7 @@ class Installer:
     def holds_android(self):
         """Whether userdata is that of an Android which starts: a layout without one erases it, and a stock boot_a beside macOS is
         what a restore that stopped part way leaves."""
-        if not self.existing.endswith('macos'):
+        if 'macos' not in self.existing and 'windows' not in self.existing:
             return True
         with tempfile.TemporaryDirectory() as temporary:
             boot = Path(temporary) / 'boot_a.img'

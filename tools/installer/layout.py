@@ -36,11 +36,24 @@ MACOS_NAME = 'macos'
 # a tablet upgraded past its fastboot has nothing else of its own to return to.
 TRIPLET = ('boot_a', 'init_boot_a', 'vendor_boot_a')
 BOOTLOADER = ('abl_a', 'abl_b', 'engineering_cdt_a', 'engineering_cdt_b')
-LAYOUT_SYSTEMS = runpy.run_path(str(REPO / 'boot/menu/config.py'))['LAYOUTS']
+MENU_LAYOUTS = runpy.run_path(str(REPO / 'boot/menu/config.py'))
+# The legacy host bundles always include a complete macOS disk and FAT image.
+LAYOUT_SYSTEMS = MENU_LAYOUTS['LAYOUTS']
+WINDOWS_LAYOUTS = MENU_LAYOUTS['WINDOWS_LAYOUTS']
+ALL_SYSTEMS = MENU_LAYOUTS['ALL_LAYOUTS']
 LAYOUTS = tuple(LAYOUT_SYSTEMS)
-PARTITIONS = {'android': ['userdata'], 'linux': [LINUX_ROOTFS_NAME, 'linux_data'], 'macos': [MACOS_NAME]}
+PARTITIONS = {'android': ['userdata'], 'linux': [LINUX_ROOTFS_NAME, 'linux_data'], 'windows': ['windows'], 'macos': [MACOS_NAME]}
 LEAST_GIB = {'android': CFG['android_gib'], 'linux': CFG['linux_root_gib'] + 1, 'macos': CFG['macos_gib']}
-TYPES = {'userdata': ANDROID, LINUX_ROOTFS_NAME: LINUX, 'linux_data': LINUX,
+# Windows 11 UEFI/GPT partitioning. The shared boot ESP remains the board's macos_esp.
+MSR = 'E3C9E316-0B5C-4DB8-817D-F92DF00215AE'
+BASIC = 'EBD0A0A2-B9E5-4433-87C0-68B6B72699C7'
+RECOVERY = 'DE94BBA4-06D1-4D40-A16A-BFD50179D6AC'
+WIN_TAIL = ('win_msr', 'windows', 'winre')
+WINDOWS_ESP = 1536 * MIB
+WINRE_BYTES = 1536 * MIB
+WINRE_FLAGS = '8000000000000001'
+LEAST_GIB['windows'] = 65
+TYPES = {'win_msr': MSR, 'windows': BASIC, 'winre': RECOVERY, 'userdata': ANDROID, LINUX_ROOTFS_NAME: LINUX, 'linux_data': LINUX,
          ESP_NAME: EFI, NVRAM_NAME: NVRAM, MACOS_NAME: APFS}
 
 
@@ -186,21 +199,48 @@ def validate(table):
     tail = table.parts[15:]
     linux, macos = ['linux_rootfs', 'linux_data'], [ESP_NAME, NVRAM_NAME, MACOS_NAME]
     kinds = {(): 'stock', tuple(linux): 'linux', tuple(macos): 'macos', (*linux, *macos): 'linux-macos'}
+    boot = (ESP_NAME, NVRAM_NAME)
+    kinds.update({(*boot, *WIN_TAIL): 'windows', (*linux, *boot, *WIN_TAIL): 'linux-windows',
+                  (*boot, *WIN_TAIL, MACOS_NAME): 'macos-windows'})
     kind = kinds.get(tuple(p.name for p in tail))
     need(kind, 'Unrecognized partition layout')
     for part in tail:
         need(part.kind == TYPES[part.name], f'Wrong type for {part.name}')
-    if kind.endswith('macos'):
+    if 'windows' in kind:
+        need(model['name'] == 'opd2413', 'Windows on this board has not been validated')
+        need(table.part('win_msr').size == 16 * MIB, 'Unexpected MSR size')
+        need(table.part('windows').size >= LEAST_GIB['windows'] * GIB, 'Unexpected Windows size')
+        need(table.part(ESP_NAME).size == WINDOWS_ESP, 'Unexpected Windows ESP size')
+        need(WINRE_BYTES <= table.part('winre').size < WINRE_BYTES + ALIGN * SECTOR and table.part('winre').flags.upper() == WINRE_FLAGS,
+             'Unexpected Windows recovery partition')
+        need(all(p.first % ALIGN == 0 for p in tail), 'Unaligned Windows layout')
+        need(all(a.last + 1 == b.first for a, b in zip(tail, tail[1:])) and
+             tail[0].first == align(data.last + 1) and tail[-1].last == table.last, 'Unexpected Windows bounds')
+        if 'linux' in kind:
+            need(table.part(LINUX_ROOTFS_NAME).size == CFG['linux_root_gib'] * GIB and
+                 table.part('linux_data').size >= GIB, 'Unexpected Ubuntu partition size')
+    if 'macos' in kind or 'windows' in kind:
         need(table.part(ESP_NAME).size >= GIB, 'Unexpected ESP size')
         need(table.part(NVRAM_NAME).size == CFG['macos_nvram_mib'] * MIB, 'Unexpected NVRAM size')
+    if 'macos' in kind:
         need(table.part(MACOS_NAME).size >= CFG['macos_gib'] * GIB, 'Unexpected macOS size')
     return kind
 
 
-def plan(table, layout, disk_bytes, *, android_gib=None, linux_gib=None):
+def plan(table, layout, disk_bytes, *, android_gib=None, linux_gib=None, windows_gib=None):
     """DISK_BYTES: the system disk the macos partition stores (0 to size the partition only)."""
     validate(table)
-    need(layout in LAYOUT_SYSTEMS, 'Unknown requested layout')
+    need(layout in ALL_SYSTEMS, 'Unknown requested layout')
+    systems = ALL_SYSTEMS[layout]
+    win = 'windows' in systems
+    if win:
+        need(identify(table)['name'] == 'opd2413', 'Windows is supported only on OPD2413 in this build')
+        need('macos' in systems or disk_bytes == 0, 'Unexpected macOS disk')
+        need('android' in systems or android_gib in (None, CFG['android_gib']), 'Windows only reserves minimal userdata')
+        if android_gib is None and 'android' in systems:
+            android_gib = 200 if table.sectors == CFG['disk_sectors'] else 64
+    else:
+        need(windows_gib is None, 'Windows size requires a Windows layout')
     nvram_bytes = CFG['macos_nvram_mib'] * MIB
     need(nvram_bytes > 0 and nvram_bytes % (ALIGN * SECTOR) == 0, 'Invalid NVRAM size')
     android_gib = CFG['android_gib'] if android_gib is None else android_gib
@@ -216,8 +256,10 @@ def plan(table, layout, disk_bytes, *, android_gib=None, linux_gib=None):
         need(blocks > 0 and cursor + blocks - 1 <= table.last, f'No room for {name}')
         parts.append(Partition(len(parts) + 1, cursor, cursor + blocks - 1, name, TYPES[name], ''))
         cursor += blocks
-    if 'linux' in LAYOUT_SYSTEMS[layout]:
+    if 'linux' in systems:
         root_blocks = CFG['linux_root_gib'] * GIB // SECTOR
+        if win and linux_gib is None:
+            linux_gib = 96 if table.sectors == CFG['disk_sectors'] else 64
         if linux_gib is not None:
             need(isinstance(linux_gib, int) and linux_gib > CFG['linux_root_gib'],
                  f'linux-gib must be more than the {CFG["linux_root_gib"]} GiB of linux_rootfs')
@@ -228,20 +270,43 @@ def plan(table, layout, disk_bytes, *, android_gib=None, linux_gib=None):
         add('linux_data', linux_blocks - root_blocks)
     else:
         need(linux_gib is None, '--linux-gib applies only to layouts with Linux')
-    add('macos_esp', GIB // SECTOR)
+    add('macos_esp', (WINDOWS_ESP if win else GIB) // SECTOR)
     add(NVRAM_NAME, nvram_bytes // SECTOR)
+    if win:
+        add('win_msr', 16 * MIB // SECTOR)
+        remaining = table.last + 1 - cursor - WINRE_BYTES // SECTOR
+        if 'macos' in systems:
+            size = windows_gib if windows_gib is not None else (128 if table.sectors == CFG['disk_sectors'] else 72)
+            need(type(size) is int and size >= LEAST_GIB['windows'], 'Windows needs at least 65 GiB')
+            blocks = size * GIB // SECTOR
+        else:
+            blocks = remaining
+            need(windows_gib is None or (type(windows_gib) is int and windows_gib == blocks * SECTOR // GIB),
+                 'Windows takes the remaining space')
+        need(blocks * SECTOR >= LEAST_GIB['windows'] * GIB, 'Windows needs at least 65 GiB')
+        # On a Windows-last layout leave the short final tail in WinRE, never in the MSR.
+        add('windows', blocks if 'macos' in systems else blocks // ALIGN * ALIGN)
+        add('winre', WINRE_BYTES // SECTOR if 'macos' in systems else table.last + 1 - cursor)
+        parts[-1] = replace(parts[-1], flags=WINRE_FLAGS)
+        if 'macos' not in systems:
+            result = replace(table, parts=parts)
+            validate(result)
+            return result
     add(MACOS_NAME, table.last + 1 - cursor)
     need(parts[-1].size >= CFG['macos_gib'] * GIB, f'The macos partition needs at least {CFG["macos_gib"]} GiB')
     blocks = (disk_bytes + SECTOR - 1) // SECTOR
     required = SECTOR * (1 + (blocks + 32767) // 32768 + blocks)
     need(parts[-1].size >= required, f'The system disk store needs {required} bytes; partition has {parts[-1].size}')
-    return Table(table.sectors, table.last, table.guid, parts)
+    result = Table(table.sectors, table.last, table.guid, parts)
+    if win:
+        validate(result)
+    return result
 
 
 def shares(table, layout):
     """The whole GiB each system of LAYOUT has in TABLE, in the order of their partitions."""
     return {system: sum(table.part(name).size for name in names) // GIB
-            for system, names in PARTITIONS.items() if system in LAYOUT_SYSTEMS[layout]}
+            for system, names in PARTITIONS.items() if system in ALL_SYSTEMS[layout]}
 
 
 def stock(table):
@@ -294,7 +359,7 @@ def mkfs_esp(first, device):
             str(device)]
 
 
-def macos_bytes(layout, *, model=DEFAULT_MODEL, disk_sectors=None, last_usable_lba=None, android_gib=None, linux_gib=None):
+def macos_bytes(layout, *, model=DEFAULT_MODEL, disk_sectors=None, last_usable_lba=None, android_gib=None, linux_gib=None, windows_gib=None):
     """The size of the macos partition an install layout gives MODEL with a disk of DISK_SECTORS, in bytes."""
     need(model in VARIANTS, f'Unknown model {model}; known: {", ".join(VARIANTS)}')
     sectors = CFG['disk_sectors'] if disk_sectors is None else disk_sectors
@@ -302,7 +367,7 @@ def macos_bytes(layout, *, model=DEFAULT_MODEL, disk_sectors=None, last_usable_l
     parts = [Partition(p['number'], p['first'], p['last'], p['name'], p['type'], '') for p in protected(model)]
     parts.append(Partition(15, parts[-1].last + 1, last, 'userdata', ANDROID, ''))
     table = Table(sectors, last, '', parts)
-    return plan(table, layout, 0, android_gib=android_gib, linux_gib=linux_gib).part(MACOS_NAME).size
+    return plan(table, layout, 0, android_gib=android_gib, linux_gib=linux_gib, windows_gib=windows_gib).part(MACOS_NAME).size
 
 
 def disk_capacity_mib(layout, **sizes):

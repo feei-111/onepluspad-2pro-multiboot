@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+"""Temporary test build only. Enter the Windows branch without needing a preceding UniXNU reset."""
+from pathlib import Path
+import argparse
+import hashlib
+import subprocess
+import tempfile
+import runpy
+import shutil
+
+repo = Path(__file__).resolve().parents[2]
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--android', type=Path, required=True)
+p.add_argument('--uefi', type=Path, required=True)
+p.add_argument('--woa', type=Path, required=True)
+p.add_argument('--output', type=Path, required=True)
+args = p.parse_args()
+if args.output.exists() or args.output.suffix != '.img':
+    p.error('Use a new regular .img file for fastboot boot only')
+hook = runpy.run_path(str(repo / 'tools/boot-hook.py'))
+with tempfile.TemporaryDirectory() as tmp:
+    stage = Path(tmp) / 'stage0'
+    shutil.copytree(repo / 'boot/stage0', stage)
+    path = stage / 'stage0.c'
+    src = path.read_text()
+    marker = 'stage0_decide(&in, &out);'
+    if src.count(marker) != 1:
+        raise ValueError('Stage 0 selector changed')
+    # Supply a synthetic one-shot from RAM. No write of a request to SDAM2.
+    src = src.replace(marker, '''if (in.can_run && in.have_uefi && in.boot_mode == STAGE0_MODE_NORMAL &&
+	    !in.request_target && !(in.keys & STAGE0_KEY_VOL_MASK) && woa_present(m, base)) {
+		cache_clean_inval(m->splash_base, m->splash_size);
+		return STAGE0_DEST_WINDOWS;
+	}
+
+	''' + marker)
+    src = src.replace('ERHAI-WOA-V1', 'ERHAI-WOA-V1-RAMTEST')
+    path.write_text(src)
+    subprocess.run(['make', '-s', '-C', stage, 'OUT=out'], check=True)
+    stage0 = stage / 'out/stage0.bin'
+    cfg = dict(stage0_path=stage0, uefi_path=args.uefi, woa_path=args.woa)
+    hook['hook_boot_image'](android_path=args.android, output_path=args.output, **cfg)
+    data = args.output.read_bytes()
+    if not (b'ERHAI-WOA-V1-RAMTEST' in data and hook['is_hooked_with'](data, **cfg)
+            and hook['read_android_v4'](data)['kernel'] == hook['read_android_v4'](args.android.read_bytes())['kernel']):
+        raise ValueError('RAM test verification failed')
+    print(hashlib.sha256(data).hexdigest(), args.output)

@@ -25,6 +25,7 @@ import runpy
 import shlex
 import shutil
 import tempfile
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -32,7 +33,9 @@ import isc_volumes
 import main
 import macos_release
 import system_disk
-from layout import CFG, LAYOUT_SYSTEMS, MACOS_NAME, TYPES, Partition, Table, commands, mkfs_esp, need, plan, shares
+import woa
+import media_usb
+from layout import ALL_SYSTEMS as LAYOUT_SYSTEMS, CFG, WINDOWS_LAYOUTS, MACOS_NAME, TYPES, Partition, Table, commands, mkfs_esp, need, plan, shares
 from sparse import zero_image
 from transport import ABL_CMDLINE, LocalFastboot, LocalSerial, cmdline_words, quote
 
@@ -53,7 +56,8 @@ PACK = 'sensors/erhai-sensors.pack'
 SAVED_FILES = ('identity/IDENTITY.BIN', PACK, 'kept/unixnu.toml')
 MIN_BATTERY = 30
 MODES = ('update', 'reinstall-macos', 'install', 'restore-android', 'update-installer')
-RELEASES_API = 'https://api.github.com/repos/yzddmr6/onepluspad-2pro-macos/releases'
+PREBUILT = runpy.run_path(str(REPO / 'tools/build-support/prebuilt.py'))
+RELEASES_API = PREBUILT['RELEASES_API']
 # Linux sends a SYN at 0, 1, 3 and 7 s (initial RTO 1 s, RFC 6298 2.1, doubled each time): four tries.
 RELEASE_TIMEOUT = 15
 # Language, locale and time zone of each region the installer offers; the Wi-Fi country code is the locale's region.
@@ -95,12 +99,12 @@ def parse_version(text):
     return tuple(int(part) for part in match.groups()) if match else None
 
 
-def latest_release(releases_url=RELEASES_API):
+def latest_release(releases_url=None):
     """Newest non-draft release from the GitHub Releases list (/releases/latest skips the pre-releases before 1.0.0)
     that publishes both PREBUILT-SHA256SUMS and installer.img, or None."""
     request = urllib.request.Request(
-        releases_url,
-        headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'onepluspad-2pro-macos'},
+        releases_url or woa.release_api() or RELEASES_API,
+        headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'onepluspad-2pro-multiboot'},
     )
     with urllib.request.urlopen(request, timeout=RELEASE_TIMEOUT) as response:
         entries = json.loads(response.read().decode('utf-8'))
@@ -153,7 +157,7 @@ class Events:
 class TabletInstaller(main.Installer):
     def __init__(self, mode, layout=None, region=None, shell=None, fastboot=None, work=None, events=None,
                  assembly=None, board_toml=main.BOARD['TOML'], gop_toml=main.BOARD['GOP'], account=None,
-                 target_release=None, sizes=None):
+                 target_release=None, sizes=None, confirmed_table=None):
         """SIZES: the GiB of Android and Linux an installation makes, where they are not the default."""
         need(mode in MODES, f'Unknown mode {mode}')
         shell = shell or LocalSerial()
@@ -162,6 +166,7 @@ class TabletInstaller(main.Installer):
         self.region = region
         self.account = account or {}
         self.target_release = target_release
+        self.confirmed_table = confirmed_table
         self.events = events or Events()
         self.assembly_module = assembly
         self.outputs = {}
@@ -182,7 +187,8 @@ class TabletInstaller(main.Installer):
             serial=serial, fastboot='local', bundle=None, installer_image=None, port=None,
             layout=layout, action=mode, work=work, erase_android=True, execute=True, android_backup=None, backup=None,
             next_boot=None, reinstall_system=False, keep_android_linux=mode == 'reinstall-macos',
-            android_gib=(sizes or {}).get('android'), linux_gib=(sizes or {}).get('linux'))
+            android_gib=(sizes or {}).get('android'), linux_gib=(sizes or {}).get('linux'),
+            windows_gib=(sizes or {}).get('windows'))
         try:
             super().__init__(args, fastboot, shell, board_toml=board_toml, gop_toml=gop_toml)
             self.work.mkdir(parents=True, exist_ok=True)
@@ -339,7 +345,7 @@ class TabletInstaller(main.Installer):
     def boot_choices(self, esp, systems):
         # The menu checks boot files too: a Linux partition alone can still be empty.
         # boot/stage0/handoff.h: STAGE0_OS_* bits in a big-endian FDT cell.
-        bits = {'android': 1 << 1, 'macos': 1 << 2, 'linux': 1 << 3}
+        bits = {'android': 1 << 1, 'macos': 1 << 2, 'linux': 1 << 3, 'windows': 1 << 6}
         try:
             raw = self.path('/proc/device-tree/chosen/erhai,installed-os').read_bytes()
         except OSError:
@@ -368,7 +374,7 @@ class TabletInstaller(main.Installer):
 
     def installed_layout(self):
         """The layout installed now, from the GPT and boot_a, or None when macOS is not installed."""
-        if self.existing not in ('macos', 'linux-macos'):
+        if self.existing not in ('macos', 'linux-macos', 'macos-windows', 'linux-windows', 'windows'):
             return None
         boot = self.work / 'live-boot_a.img'
         if not boot.is_file():
@@ -380,15 +386,17 @@ class TabletInstaller(main.Installer):
             esp = self.read_esp()
             state = esp.get('state') or {}
             android = 'android' in (LAYOUT_SYSTEMS.get(state.get('layout')) or esp.get('systems', ()))
-        return ('android-' if android else '') + ('linux-' if self.existing == 'linux-macos' else '') + 'macos'
+        if 'windows' in self.existing:
+            return woa.windows_kind(self.existing, android)
+        return ('android-' if android else '') + self.existing
 
     def modes(self, esp=None):
         esp = self.read_esp() if esp is None else esp
         installed = self.installed_layout()
         found = []
-        if installed and esp.get('version') and esp.get('identity'):
+        if installed and 'macos' in installed and esp.get('version') and esp.get('identity'):
             found.append('update')
-        if installed and esp.get('identity'):
+        if installed and 'macos' in installed and esp.get('identity'):
             found.append('reinstall-macos')
         found.append('install')
         if esp.get('android'):
@@ -474,12 +482,56 @@ class TabletInstaller(main.Installer):
         own = json.loads(self.path('/etc/erhai-installer.json').read_text())
         return own, env_directory(own['version'], self.path('/proc/cmdline').read_text())
 
+    def stage_environment(self, esp):
+        # The ESP will be formatted. Capture the running build or verify its local download now.
+        own, directory = self.own_env()
+        if own.get('channel') != woa.CHANNEL:
+            return
+        staged = self.work / 'our-environment'
+        if esp.get('environment'):
+            with self.esp() as root:
+                if self.channel.run(f'if erhai-self-image {quote(root / directory)}; then echo present; fi') == 'present':
+                    shutil.copytree(root / directory, staged)
+        if not staged.exists():
+            image = self.work / 'installer.img'
+            opener = media_usb.opener()
+            # A companion serving private installation media also has this exact installer.
+            # The public URL is versioned. The USB protocol uses a flat file namespace.
+            url = own['url']
+            if getattr(self, 'media', None):
+                url = self.media.base + '/installer.img'
+            elif isinstance(opener, media_usb.Opener):
+                url = urllib.parse.urljoin(url, '/installer.img')
+            with opener.open(url, timeout=60) as remote, image.open('wb') as local:
+                need(int(remote.headers['Content-Length']) == int(self.fb.variable('partition-size:boot_a'), 16),
+                     'Incorrect multiboot installer image size')
+                shutil.copyfileobj(remote, local, 4 << 20)
+            self.channel.run(f'erhai-self-image {quote(staged)} --from {quote(image)}')
+            image.unlink()
+        self.staged_env = staged
+
+    def stage_prebuilt(self):
+        # USB/LAN clean installs must also work before a new release is published.
+        # Validate the companion's files against the hashes inside the running installer.
+        module = self.assembly()
+        want = module['parse_sha256sums'](module['SUMS'].read_text())
+        cache = self.work / 'local-prebuilt'
+        cache.mkdir(exist_ok=True)
+        for name in PREBUILT['ARCHIVE_NAMES'].values():
+            target = cache / name
+            with self.media.opener.open(self.media.base + '/' + name, timeout=60) as source, target.open('wb') as dest:
+                shutil.copyfileobj(source, dest, 1 << 20)
+            need(woa.sha(target) == want[name], 'Incorrect companion file ' + name)
+        self.local_prebuilt = cache
+
     def fetch_env(self, table):
         """This release's installer environment on the ESP, started by the boot menu. It is fetched before the assembly, so that
         nothing after 13 GiB of downloads needs the network, and not when the ESP holds it."""
         own, directory = self.own_env()
         with self.esp(write=True, table=table) as root:
-            if self.channel.run(f'if erhai-self-image {quote(root / directory)}; then echo present; fi') == 'present':
+            if getattr(self, 'staged_env', None):
+                self.start_env(root, directory, self.staged_env)
+            elif self.channel.run(f'if erhai-self-image {quote(root / directory)}; then echo present; fi') == 'present':
                 self.start_env(root, directory)
             else:
                 self.download_env(root, own['version'], own['url'])
@@ -497,6 +549,8 @@ class TabletInstaller(main.Installer):
             if sha256:
                 need(main.digest(part) == sha256, f'{url}: SHA-256 {main.digest(part)}, expected {sha256}')
             self.channel.run(f'erhai-self-image {quote(staged)} --from {quote(part)}' + (' --any' if sha256 else ''))
+            if self.own_env()[0].get('channel') == woa.CHANNEL or 'windows' in self.existing or self.args.layout in WINDOWS_LAYOUTS:
+                woa.check_environment(staged, version)
         size = int(self.fb.variable('partition-size:boot_a'), 16)   # installer.img is sealed to it
         part = image.with_name(image.name + '.part')
         self.need_room(root, [size - part.stat().st_size if part.is_file() else size])
@@ -565,7 +619,8 @@ class TabletInstaller(main.Installer):
         """unixnu.toml: the user's kept one or the layout's, with the USB debug channel as the tablet had it and the
         installer's entry."""
         text = main.menu_config.set_debug_channel(kept.read_text() if kept else main.menu_config.generate_unixnu_toml(
-            LAYOUT_SYSTEMS[self.args.layout], board_config=self.board_toml), self.state.get('debug_channel', False))
+            LAYOUT_SYSTEMS[self.args.layout], board_config=self.board_toml),
+            'macos' in LAYOUT_SYSTEMS[self.args.layout] and self.state.get('debug_channel', False))
         self.put_bytes(root, main.MENU, main.menu_config.set_installer(text, self.environment).encode())
 
     def no_android_backup(self, refusal):
@@ -596,21 +651,26 @@ class TabletInstaller(main.Installer):
             self.state['completed'].append(key)
             self.save_state()
 
-    def start(self, esp):
+    def resume_state(self, esp, layout, sizes):
         """The saved state of the same installation stopped part way, on the GPT it planned; None starts over."""
         state = esp.get('state')
         if not state or state.get('mode') != self.mode or state.get('serial') != self.args.serial or \
-                self.args.layout not in (None, state['layout']):
+                layout not in (None, state['layout']):
             return None
         saved = state['table']
         table = Table(saved['sectors'], saved['last'], saved['guid'], [Partition(**p) for p in saved['parts']])
         if table != self.table:
             return None
         made = shares(table, state['layout'])
-        if any(gib not in (None, made.get(system)) for system, gib in
-               (('android', self.args.android_gib), ('linux', self.args.linux_gib))):
+        if any(sizes.get(key) not in (None, made.get(key)) for key in ('android', 'linux', 'windows')):
             return None
-        self.args.layout = state['layout']
+        return state
+
+    def start(self, esp):
+        state = self.resume_state(esp, self.args.layout, dict(android=self.args.android_gib, linux=self.args.linux_gib,
+                                                             windows=self.args.windows_gib))
+        if state:
+            self.args.layout = state['layout']
         return state
 
     def install(self):
@@ -630,6 +690,12 @@ class TabletInstaller(main.Installer):
         need(self.args.layout in LAYOUT_SYSTEMS, 'Choose a layout')
         need(self.region in REGIONS, 'Choose a region')
         self.manifest['layout'] = self.args.layout
+        windows = self.args.layout in WINDOWS_LAYOUTS
+        mac = 'macos' in LAYOUT_SYSTEMS[self.args.layout]
+        if windows:
+            self.outputs.update(woa.boot_inputs(self.args.layout))
+            if not keep:
+                need(self.confirmed_table == self.table, 'Live layout changed since confirmation')
         if resumed:
             # The assembled ESP files lived only in RAM: re-run assemble before files:macos_esp (like main.py verify-boot).
             if f'assemble:{MACOS_NAME}' in self.state['completed'] and 'files:macos_esp' not in self.state['completed']:
@@ -649,19 +715,35 @@ class TabletInstaller(main.Installer):
         else:
             self.check_slot('android' in LAYOUT_SYSTEMS[self.args.layout], keep)
             new = self.table if keep else plan(self.table, self.args.layout, 0, android_gib=self.args.android_gib,
-                                               linux_gib=self.args.linux_gib)
+                                               linux_gib=self.args.linux_gib, windows_gib=self.args.windows_gib)
             new.parts = [replace(p, guid=str(uuid.uuid4()).upper()) if not p.guid else p for p in new.parts]
             cmd = commands(self.table, new)
             if keep:
                 self.keep_installed_files(self.work / 'kept')
-            self.sensor_pack()
-            self.identity_file()
+            if mac:
+                self.sensor_pack()
+                self.identity_file()
             record = self.prepare_backup(esp)
             if 'android' in LAYOUT_SYSTEMS[self.args.layout] and record['android_source']:
                 self.check_aux_boot(record['current'], record)
             self.state = dict(mode=self.mode, serial=self.args.serial, layout=self.args.layout, region=self.region,
                               account=bool(self.account), table=asdict(new), completed=[], esp=False, keep_android_linux=keep,
                               debug_channel=bool(esp.get('debug')))
+        deploy = windows and not keep and 'deploy:windows' not in self.state['completed']
+        stage = windows and mac and not keep and 'assemble:' + MACOS_NAME not in self.state['completed']
+        if deploy or stage:
+            self.media = woa.Media(self.args.layout)
+        if deploy:
+            self.media.check(new)
+            if 'android' in LAYOUT_SYSTEMS[self.args.layout] and not resumed:
+                # A former host install may have no ESP recovery archive. Its v4 Stage 0
+                # contains the original Android kernel, which read_android_v4 restores.
+                base = self.work / 'backup' / ('android' if record['android_source'] else 'current') / 'boot_a.img'
+                runpy.run_path(str(main.HOOK_TOOL))['read_android_v4'](base.read_bytes())
+        if stage:
+            self.stage_prebuilt()
+        if not keep and not resumed:
+            self.stage_environment(esp)
         actions = [('partition', 'table', 'gpt')] if cmd else []
         actions.append(('partition', 'format', 'macos_esp'))
         if not keep:
@@ -669,8 +751,14 @@ class TabletInstaller(main.Installer):
             # Reserved for Ubuntu and left empty: no earlier system at the same place shows in the boot menu.
             if 'linux' in LAYOUT_SYSTEMS[self.args.layout]:
                 actions += [('partition', 'erase', 'linux_rootfs'), ('partition', 'erase', 'linux_data')]
-        actions += [('partition', 'flash', 'macos_nvram'), ('download', 'environment', 'macos_esp'),
-                    ('download', 'assemble', MACOS_NAME), ('boot', 'files', 'macos_esp')]
+        if not (keep and windows):
+            actions.append(('partition', 'flash', 'macos_nvram'))
+        actions.append(('download', 'environment', 'macos_esp'))
+        if mac:
+            actions.append(('download', 'assemble', MACOS_NAME))
+        if windows and not keep:
+            actions.append(('assemble', 'deploy', 'windows'))
+        actions.append(('boot', 'files', 'macos_esp'))
         actions.append(('boot', 'boot', 'boot_a'))
         original = self.table
         handlers = dict(
@@ -680,11 +768,14 @@ class TabletInstaller(main.Installer):
             flash=lambda name: self.flash_nvram(new),
             environment=lambda name: self.fetch_env(new),
             assemble=lambda name: self.assemble(new),
+            deploy=lambda name: self.media.apply(self, new),
             files=lambda name: self.write_esp_files(new, keep),
             boot=lambda name: self.write_boot(keep),
         )
         self.table = new
         self.run_actions(actions, handlers)
+        if windows and not keep:
+            self.channel.run('installer-device set-next-boot windows')
         self.finish()
 
     def format_esp(self, table, keep):
@@ -722,20 +813,34 @@ class TabletInstaller(main.Installer):
             self.assembled = self.assembly()['assemble'](
                 device=CFG['disk'] + str(table.part(MACOS_NAME).number), layout=self.args.layout, recipe=recipe_path,
                 downloads=self.downloads(), progress=self.transferred, out=self.work / 'out',
-                model=self.model['name'], product=self.product or self.model['product'], prebuilt_source=assets())
+                model=self.model['name'], product=self.product or self.model['product'],
+                prebuilt_source=getattr(self, 'local_prebuilt', None) or assets())
         finally:
             recipe_path.unlink(missing_ok=True)
         print('Assembly: ' + json.dumps(self.assembled.get('stats')), flush=True)
         self.outputs.update(self.assembled['files'])
 
     def write_esp_files(self, table, keep):
-        tree = Path(self.assembled['esp'])
+        systems = LAYOUT_SYSTEMS[self.args.layout]
+        mac = 'macos' in systems
+        if 'windows' in systems:
+            self.outputs.update(woa.boot_inputs(self.args.layout))
+        tree = Path(self.assembled['esp']) if mac else self.work / 'boot-files'
+        if not mac:
+            tree.mkdir(exist_ok=True)
         with self.esp(write=True, table=table) as root:
             for rel in SAVED_FILES:
                 if (root / SAVED / rel).is_file():
                     (self.work / rel).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(root / SAVED / rel, self.work / rel)
-            if keep:
+            if keep and 'windows' in LAYOUT_SYSTEMS[self.args.layout]:
+                woa.protect_reinstall(root, tree)
+                # Never unlink Microsoft/Boot, the ARM64 fallback or the installer's state.
+                for folder in ('DARWIN', 'UniXNU'):
+                    directory = root / 'EFI' / folder
+                    if directory.is_dir():
+                        shutil.rmtree(directory)
+            elif keep:
                 # The ESP the installed macOS used, but for the installer's own directory.
                 for entry in sorted(root.iterdir()):
                     if entry.name != 'EFI':
@@ -745,7 +850,11 @@ class TabletInstaller(main.Installer):
                         shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
             for path in sorted(p for p in tree.rglob('*') if p.is_file()):
                 self.put(root, path.relative_to(tree).as_posix(), path)
-            for local, rel in self.device_files():
+            if 'windows' in systems:
+                self.put(root, 'EFI/UniXNU/UniXNU.efi', self.file('uni_xnu_efi'))
+                if 'linux' in systems:
+                    self.put(root, 'EFI/UniXNU/Ext4Dxe.efi', self.file('ext4_dxe'))
+            for local, rel in (self.device_files() if mac else ()):
                 if rel != main.MENU:
                     self.put(root, rel, local)
             for role in ('stage0', 'uefi_esp'):
@@ -785,6 +894,7 @@ class TabletInstaller(main.Installer):
         target = self.work / 'boot-target.img'
         hook['hook_boot_image'](
             android_path=(backup if backup.is_file() else live) if android else None, no_android=not android,
+            woa_path=self.woa_path(),
             stage0_path=self.file('stage0'), uefi_path=self.file('uefi_esp'), output_path=target,
             board_path=self.board_toml, gop_path=self.gop_toml, avbtool_path=main.AVBTOOL)
         sealed = hook['seal_boot_version'](target, live if whole else backup, main.AVBTOOL, self.work / 'boot-sealed.img')
@@ -841,6 +951,9 @@ class TabletInstaller(main.Installer):
         return dict(change, place=dict(place, checkpoint=system.xid))
 
     def update(self):
+        target = self.installed_layout()
+        need(target and 'macos' in LAYOUT_SYSTEMS[target], 'This layout has no macOS to update')
+        preferred = woa.boot_inputs(target) if target in WINDOWS_LAYOUTS else {}
         change = self.new_macos()
         self.events.step('check')
         self.check_power()
@@ -852,6 +965,7 @@ class TabletInstaller(main.Installer):
         self.events.step('download')
         self.fetch_env(self.table)
         self.outputs.update(self.assemble_beside(change['place']) if change else self.boot_components())
+        self.outputs.update(preferred)
         version = json.loads(self.file('version').read_text())
         files = {role: dict(name=Path(path).name, bytes=Path(path).stat().st_size, sha256=main.digest(path))
                  for role, path in self.outputs.items()}

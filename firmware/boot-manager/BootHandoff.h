@@ -358,6 +358,9 @@ struct boot_os_probe {
     int has_macos_ram;     /* embedded RAM Darwin bundle present in SEC handoff */
     int has_macos_bin;     /* ESP \EFI\DARWIN\BOOT.BIN readable */
     int has_macos_prev;    /* ESP \EFI\DARWIN\BOOT.PREV.BIN readable */
+    int have_windows;
+    int has_windows_loader;
+    int has_windows_bcd;
     int has_linux_part;    /* linux_rootfs partition handle present */
     int has_linux_kernel;  /* linux entry Path (vmlinuz) readable */
     int has_linux_initrd;  /* linux entry Initrd (initrd.img) readable */
@@ -377,6 +380,9 @@ static inline stage0_u32 boot_compute_installed_os(const struct boot_os_probe *p
     if (p->has_macos_ram || p->has_macos_bin || p->has_macos_prev) {
         mask |= STAGE0_OS_MACOS;
     }
+    if (p->have_windows && p->has_windows_loader && p->has_windows_bcd) {
+        mask |= STAGE0_OS_WINDOWS;
+    }
     if (p->has_linux_part && p->has_linux_kernel && p->has_linux_initrd &&
         p->has_linux_dtb && p->has_linux_cmdline) {
         mask |= STAGE0_OS_LINUX;
@@ -391,6 +397,9 @@ static inline unsigned boot_entry_os_id(const char *entry_id)
     }
     if (bh_str_eq(entry_id, "linux")) {
         return STAGE0_ID_LINUX;
+    }
+    if (bh_str_eq(entry_id, "windows")) {
+        return STAGE0_ID_WINDOWS;
     }
     if (bh_str_eq(entry_id, "android")) {
         return STAGE0_ID_ANDROID;

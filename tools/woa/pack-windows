@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Transport only. DISM in ARM64 PE applies the unaltered Microsoft WIM, including extended attributes.
+set -euo pipefail
+export LC_ALL=C
+wim=$(realpath "$1")
+out=$(realpath "$2")
+drivers=$(realpath "$3")
+info=$(wimlib-imagex info "$wim" 3)
+grep -Eq '^Architecture: +ARM64$' <<< "$info"
+grep -Eq '^Edition ID: +Professional$' <<< "$info"
+grep -Eq '^Name: +Windows 11 Pro$' <<< "$info"
+dir=$(mktemp -d "$out/.wim-XXXXXX")
+trap 'rm -rf -- "$dir"' EXIT
+mkdir -p "$dir/source/Erhai"
+cp -R "$drivers" "$dir/source/Erhai/Drivers"
+sed 's/$/\r/' "$(dirname "$0")/repair-devices.cmd" > "$dir/source/Erhai/RepairDevices.cmd"
+cp --reflink=auto "$wim" "$dir/source/ErhaiInstall.wim"
+wimlib-imagex capture "$dir/source" - --pipable --compress=none > "$dir/transport"
+wimlib-imagex extract "$dir/transport" 1 ErhaiInstall.wim --to-stdout | cmp - "$wim"
+mv "$dir/transport" "$out/install.pwm"

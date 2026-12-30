@@ -25,7 +25,7 @@
 #define C_AMBER 0xF5B971
 #define C_PRESSED 0xC9CED8
 
-#define REPO_URL "github.com/yzddmr6/onepluspad-2pro-macos"
+#define REPO_URL "github.com/feei-111/onepluspad-2pro-multiboot"
 #define LINUX_URL "github.com/yzddmr6/onepluspad-2pro-mainline"
 
 /* ---- text ---- */
@@ -37,21 +37,22 @@ enum {
     S_MAINTAIN, S_INSTALLED, S_THIS_RELEASE, S_LAYOUT_TITLE, S_RESIZE,
     S_RESIZE_TITLE, S_RESIZE_NOTE, S_RANGE, S_REST, S_REGION, S_CONTINUE, S_BACK, S_WIFI_TITLE,
     S_ACCOUNT, S_USER, S_REPEAT, S_DEFAULT, S_PUBLIC, S_RESERVED, S_BAD_USER, S_BAD_PASSWORD,
-    S_WIFI_NEED, S_SCAN, S_NO_NETWORKS, S_OPEN, S_NETWORK, S_PICK_NETWORK, S_PASSWORD, S_SHOW, S_HIDE,
+    S_MEDIA_TITLE, S_MEDIA_CHECK, S_MEDIA_USB, S_MEDIA_UNBOUND, S_MEDIA_LAN, S_MEDIA_MISMATCH, S_MEDIA_RETRY,
+    S_WIFI_MEDIA, S_WIFI_NEED, S_SCAN, S_NO_NETWORKS, S_OPEN, S_NETWORK, S_PICK_NETWORK, S_PASSWORD, S_SHOW, S_HIDE,
     S_PROXY, S_PROXY_HINT, S_CONNECT, S_CONNECTING, S_ERR_AUTH, S_ERR_DHCP, S_ERR_DNS, S_ERR_PROXY, S_ERR_TIMEOUT,
     S_CONFIRM_TITLE, S_CONFIRM_RESTORE, S_CONFIRM_INSTALLER, S_ERASE, S_KEEP,
     S_SIZES, S_CHANGE, S_LINUX_LATER, S_MINUTES, S_HOLD, S_STARTING, S_INSTALLING, S_UPDATING, S_RESTORING, S_ETA_MIN,
     S_CHANGE_NETWORK, S_STOPPING_DOWNLOAD,
-    S_ETA_LESS, S_CHARGER, S_DONE, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE, S_REBOOT, S_REBOOT_ANDROID,
+    S_ETA_LESS, S_CHARGER, S_DONE, S_DEPLOY, S_DEPLOY_NOTE, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE, S_REBOOT, S_REBOOT_ANDROID,
     S_REBOOT_MENU, S_REBOOT_IN, S_REBOOTING, S_UNMARKED, S_SLOT_B, S_CHECK_UPDATE, S_CHECKING, S_UP_TO_DATE, S_CHECK_ERR,
     S_ERR_TITLE, S_ERR_STEP, S_ERR_HELP_LOG, S_ERR_HELP, S_RETRY, S_POWEROFF, S_POWERING_OFF, S_HOST_BUSY_TITLE,
     S_HOST_BUSY_NOTE, S_COUNT
 };
 
 static const char *const STR[S_COUNT][2] = {
-    [S_HEADER] = { "一加平板 2 Pro · macOS 安装", "OnePlus Pad 2 Pro · macOS Installer" },
+    [S_HEADER] = { "一加平板 2 Pro · 多系统安装", "OnePlus Pad 2 Pro · System Installer" },
     [S_FOOTER] = { "© yzddmr6 · " REPO_URL, "© yzddmr6 · " REPO_URL },
-    [S_HERO] = { "在这台平板上安装 macOS", "Install macOS on this tablet" },
+    [S_HERO] = { "在这台平板上安装系统", "Install a system on this tablet" },
     [S_PROJECT_VERSION] = { "项目版本 %s", "Project version %s" },
     [S_START] = { "开始", "Start" },
     [S_OTHER_LANG] = { "English", "中文" },
@@ -74,14 +75,30 @@ static const char *const STR[S_COUNT][2] = {
     [S_LAYOUT_TITLE] = { "选择布局", "Choose a layout" },
     [S_RESIZE] = { "调整大小", "Adjust sizes" },
     [S_RESIZE_TITLE] = { "分配空间", "Divide the storage" },
-    [S_RESIZE_NOTE] = { "拖动分隔条，或选一个系统输入数字，其余归 macOS。",
-                        "Drag a divider, or choose a system and enter its size. macOS takes the rest." },
+    [S_RESIZE_NOTE] = { "拖动分隔条，或选一个系统输入数字，最后一个系统使用剩余空间。",
+                        "Drag a divider, or choose a system and enter its size. The last system takes the rest." },
     [S_RANGE] = { "%d–%d GB", "%d–%d GB" },
     [S_REST] = { "其余空间", "The rest" },
     [S_REGION] = { "语言与地区", "Language and region" },
     [S_CONTINUE] = { "继续", "Continue" },
     [S_BACK] = { "返回", "Back" },
     [S_WIFI_TITLE] = { "连接 Wi‑Fi", "Connect to Wi‑Fi" },
+    [S_MEDIA_TITLE] = { "Windows 安装介质", "Windows installation media" },
+    [S_MEDIA_CHECK] = { "正在检查电脑提供的安装文件…", "Checking installation files on the computer…" },
+    [S_MEDIA_USB] = { "安装 Windows 需要电脑提供安装介质。请用 USB 数据线直连电脑，启动介质服务。"
+                      "等电脑显示 USB media ready 后，点「重新检测」。",
+                      "Connect the tablet directly to a computer by USB and start the media service. "
+                      "When the computer shows USB media ready, tap Check again." },
+    [S_MEDIA_UNBOUND] = { "此安装器尚未绑定 Windows 安装介质。请在电脑上按 docs/WINDOWS.md 准备介质，"
+                          "用 fastboot 临时启动绑定后的安装器，再启动介质服务。",
+                          "This installer has no Windows media binding. Follow docs/WINDOWS.md on the computer, "
+                          "boot the bound installer with fastboot, then start the media service." },
+    [S_MEDIA_LAN] = { "无法连接安装介质服务。请确认平板和电脑在同一局域网，并在电脑上启动介质服务。",
+                      "Cannot reach the media service. Connect both devices to the same network and start the service on the computer." },
+    [S_MEDIA_MISMATCH] = { "安装文件缺失或与当前安装器不匹配。请在电脑上检查介质服务使用的文件，确保它们与安装器配套。",
+                           "Files are missing or do not match this installer. Check that the computer is serving the matching media." },
+    [S_MEDIA_RETRY] = { "重新检测", "Check again" },
+    [S_WIFI_MEDIA] = { "请连接提供安装介质的电脑所在的局域网。", "Join the same local network as the computer serving the media." },
     [S_WIFI_NEED] = { "安装需要下载约 %s，请连接可以上网的网络。",
                       "The installer downloads about %s. Join a network with internet access." },
     [S_SCAN] = { "刷新", "Refresh" },
@@ -132,6 +149,9 @@ static const char *const STR[S_COUNT][2] = {
     [S_STOPPING_DOWNLOAD] = { "正在停止下载…", "Stopping download…" },
     [S_CHARGER] = { "请接上充电器，完成前不要关机。", "Keep the charger connected and do not power off until it finishes." },
     [S_DONE] = { "安装完成", "Installation complete" },
+    [S_DEPLOY] = { "已写入系统镜像", "System images written" },
+    [S_DEPLOY_NOTE] = { "重启后进入 Windows 安装环境。请在每次重启时选择 Windows，直到完成首次设置。",
+                        "Windows setup runs after restart. Choose Windows at each restart until setup finishes." },
     [S_RESTORED] = { "已恢复 Android", "Android restored" },
     [S_DONE_INSTALLER] = { "安装环境已更新", "Installer updated" },
     [S_INSTALLER_REBOOT_NOTE] = { "重启后会打开启动菜单，请选择“安装与更新”继续。没有选择时，平板照常启动默认系统。",
@@ -172,11 +192,12 @@ struct name { const char *id, *zh, *en; };
 
 static const struct name SYSTEM_NAMES[] = {
     { "android", "Android", "Android" }, { "linux", "Ubuntu", "Ubuntu" },
-    { "macos", "macOS", "macOS" }, { NULL, NULL, NULL },
+    { "windows", "Windows", "Windows" }, { "macos", "macOS", "macOS" }, { NULL, NULL, NULL },
 };
 static const struct name DATA_NAMES[] = {
     { "android_data", "Android 的应用和数据", "Android apps and data" },
     { "android_system", "Android 系统", "The Android system" },
+    { "windows_data", "Windows 的全部数据", "All Windows data" },
     { "macos_data", "macOS 的全部数据", "All macOS data" },
     { "linux_data", "Ubuntu 的全部数据", "All Ubuntu data" },
     { "all", "这台平板上的全部数据", "Everything on this tablet" },
@@ -195,8 +216,8 @@ static const struct name MODE_NAMES[] = {
 };
 static const struct name MODE_NOTES[] = {
     { "update", "数据全部保留，只换启动文件和内核", "Keeps all data; replaces the boot files and kernel" },
-    { "reinstall-macos", "清空 macOS，Android 和 Ubuntu 不动", "Erases macOS; Android and Ubuntu stay" },
-    { "install", "重新选择布局，清空全部数据，包括 Android 和 Ubuntu", "Choose a layout again; erases everything, Android and Ubuntu too" },
+    { "reinstall-macos", "仅清空 macOS，其他系统不动", "Erases macOS only" },
+    { "install", "重新选择布局，在确认页核对清空与保留的系统", "Review which systems will be erased on the confirmation screen" },
     { "restore-android", "移除 macOS，回到原厂 Android 布局", "Removes macOS and returns to the stock Android layout" },
     { NULL, NULL, NULL },
 };
@@ -352,7 +373,7 @@ static void frame(void)
 static cJSON *cur;
 static char cur_screen[32];
 static char sel_layout[64], sel_region[16];
-/* The systems of the selected layout, in the order of their partitions: what each gets, and the least it can. macOS is the last. */
+/* The systems of the selected layout, in the order of their partitions: what each gets, and the least it can. The last system receives the remaining space. */
 static struct { const char *id; int gb, least; } share[3];
 static int shares, resizable, resizing;
 /* The system whose number the keys enter, the number, and whether the next key starts it anew. */
@@ -604,6 +625,8 @@ static void build_welcome(const cJSON *m)
 
 static uint32_t part_color(const char *id)
 {
+    if (id && !strcmp(id, "windows"))
+        return 0x3A95EF;
     if (id && !strcmp(id, "macos"))
         return C_BDR_SEL;
     if (id && !strcmp(id, "android"))
@@ -685,7 +708,7 @@ static int total_gb(void)
     return all;
 }
 
-/* The most a system can be given: all that macOS can spare. */
+/* The most a system can be given: all that the last partition can spare. */
 static int most_gb(int i)
 {
     return share[i].gb + share[shares - 1].gb - share[shares - 1].least;
@@ -846,18 +869,19 @@ static void build_layouts(const cJSON *m)
 
     int i = 0;
     const cJSON *opt;
+    int dense = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(m, "options")) > 4;
     cJSON_ArrayForEach(opt, cJSON_GetObjectItemCaseSensitive(m, "options")) {
         const char *id = jstr(opt, "id");
-        if (!id || i >= 4)
+        if (!id || i >= 8)
             continue;
         int sel = !strcmp(id, sel_layout);
-        int cw = 1460, ch = 520;
-        lv_obj_t *card = box(root, M + (i % 2) * (cw + 72), 400 + (i / 2) * (ch + 56), cw, ch,
+        int cw = 1460, ch = dense ? 266 : 520;
+        lv_obj_t *card = box(root, M + (i % 2) * (cw + 72), 400 + (i / 2) * (ch + (dense ? 22 : 56)), cw, ch,
                              sel ? C_SEL : C_IDLE, sel ? C_BDR_SEL : C_BDR, sel ? 5 : 2, 32);
         lv_obj_set_clickable(card, true);
         lv_obj_add_event_cb(card, on_layout, LV_EVENT_CLICKED, (void *)id);
-        l = text(card, layout_text(id, b, sizeof b), F64, C_FG, 0);
-        lv_obj_set_pos(l, 64, 56);
+        l = text(card, layout_text(id, b, sizeof b), dense ? F52 : F64, C_FG, 0);
+        lv_obj_set_pos(l, 64, dense ? 18 : 56);
 
         const cJSON *parts = cJSON_GetObjectItemCaseSensitive(opt, "parts"), *p;
         double total = 0;
@@ -874,11 +898,11 @@ static void build_layouts(const cJSON *m)
                      name_of(SYSTEM_NAMES, cJSON_IsString(pid) ? pid->valuestring : "?"), (int)gb);
         }
         l = text(card, a, F44, C_MUTED, 0);
-        lv_obj_set_pos(l, 64, 170);
+        lv_obj_set_pos(l, 64, dense ? 94 : 170);
 
         int bw = cw - 128, x = 0, n = cJSON_GetArraySize(parts);
         k = 0;
-        lv_obj_t *bar = box(card, 64, ch - 64 - 64, bw, 64, C_WELL, -1, 0, 32);
+        lv_obj_t *bar = box(card, 64, dense ? 180 : ch - 128, bw, 64, C_WELL, -1, 0, 32);
         lv_obj_set_style_clip_corner(bar, true, 0);
         cJSON_ArrayForEach(p, parts) {
             const cJSON *pid = cJSON_GetArrayItem(p, 0), *v = cJSON_GetArrayItem(p, 1);
@@ -1079,7 +1103,10 @@ static void build_wifi(const cJSON *m)
     lv_obj_set_pos(l, M, 190);
     double mib = jnum(m, "download_mib", 0);
     snprintf(size, sizeof size, mib < 1024 ? "%.0f MiB" : "%.1f GiB", mib < 1024 ? mib : mib / 1024);
-    snprintf(a, sizeof a, T(S_WIFI_NEED), size);
+    if (mib > 0)
+        snprintf(a, sizeof a, T(S_WIFI_NEED), size);
+    else
+        snprintf(a, sizeof a, "%s", T(S_WIFI_MEDIA));
     l = text(root, a, F44, C_MUTED, 0);
     lv_obj_set_pos(l, M, 330);
     lv_obj_t *scan = button(root, 300, 120, T(S_SCAN), 0, on_action, "wifi_scan");
@@ -1385,7 +1412,7 @@ static void fill_steps(const cJSON *m)
     cJSON_ArrayForEach(s, cJSON_GetObjectItemCaseSensitive(m, "steps")) {
         const char *state = jstr(s, "state") ? jstr(s, "state") : "pending";
         lv_obj_t *row = box(pg_steps, 0, 0, 1132, 156, -1, -1, 0, 0);
-        if (!strcmp(state, "active") && jstr(s, "id") && !strcmp(jstr(s, "id"), "download"))
+        if (!strcmp(state, "active") && jstr(s, "id") && !strcmp(jstr(s, "id"), "download") && jnum(s, "total_bytes", 0) > 0)
             lv_obj_remove_flag(pg_network, LV_OBJ_FLAG_HIDDEN);
         step_icon(row, state);
         int pending = strcmp(state, "done") && strcmp(state, "active");
@@ -1484,6 +1511,7 @@ static void done_tick(lv_timer_t *t)
 static void build_done(const cJSON *m)
 {
     char a[128];
+    int windows = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "deploy_windows"));
     int restored = mode_is(m, "restore-android");
     int installer = mode_is(m, "update-installer");
     lv_obj_t *col = stack(root, LV_FLEX_FLOW_COLUMN, 40);
@@ -1492,9 +1520,9 @@ static void build_done(const cJSON *m)
     lv_obj_t *c = box(col, 0, 0, 200, 200, C_FG, -1, 0, 100);
     check(c, 200);
     box(col, 0, 0, 1, 20, -1, -1, 0, 0);
-    text(col, T(restored ? S_RESTORED : installer ? S_DONE_INSTALLER : S_DONE), F128, C_FG, 0);
-    if (installer) {
-        lv_obj_t *l = text(col, T(S_INSTALLER_REBOOT_NOTE), F52, C_MUTED, 2400);
+    text(col, T(restored ? S_RESTORED : installer ? S_DONE_INSTALLER : windows ? S_DEPLOY : S_DONE), F128, C_FG, 0);
+    if (installer || windows) {
+        lv_obj_t *l = text(col, T(windows ? S_DEPLOY_NOTE : S_INSTALLER_REBOOT_NOTE), F52, C_MUTED, 2400);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     }
     if (countdown > 0) {
@@ -1512,8 +1540,31 @@ static void build_done(const cJSON *m)
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     }
     box(col, 0, 0, 1, 60, -1, -1, 0, 0);
-    done_reboot = button(col, 720, 150, T(slot_b || installer ? S_REBOOT_MENU : restored ? S_REBOOT_ANDROID : S_REBOOT),
+    done_reboot = button(col, 720, 150, T(slot_b || installer || windows ? S_REBOOT_MENU : restored ? S_REBOOT_ANDROID : S_REBOOT),
                          1, on_reboot, NULL);
+}
+
+static void build_media(const cJSON *m)
+{
+    const char *state = jstr(m, "state");
+    int note = !state ? S_MEDIA_MISMATCH :
+               !strcmp(state, "checking") ? S_MEDIA_CHECK :
+               !strcmp(state, "unbound") ? S_MEDIA_UNBOUND :
+               !strcmp(state, "usb") ? S_MEDIA_USB :
+               !strcmp(state, "lan") ? S_MEDIA_LAN : S_MEDIA_MISMATCH;
+    lv_obj_t *card = box(root, 0, 0, 2200, LV_SIZE_CONTENT, C_IDLE, C_BDR, 2, 40);
+    lv_obj_set_style_pad_all(card, 96, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(card, 48, 0);
+    lv_obj_align(card, LV_ALIGN_CENTER, 0, 10);
+    text(card, T(S_MEDIA_TITLE), F96, C_FG, 2008);
+    text(card, T(note), F52, C_MUTED, 2008);
+    lv_obj_t *row = stack(card, LV_FLEX_FLOW_ROW, 40);
+    if (note != S_MEDIA_CHECK && note != S_MEDIA_UNBOUND)
+        button(row, 520, 150, T(S_MEDIA_RETRY), 1, on_action, "media_retry");
+    if (note == S_MEDIA_LAN)
+        button(row, 760, 150, T(S_CHANGE_NETWORK), 0, on_action, "change_network");
+    button(row, 400, 150, T(S_BACK), 0, on_action, "back");
 }
 
 /* ---- error ---- */
@@ -1581,6 +1632,8 @@ static void draw(const cJSON *m, int entering)
         build_welcome(m);
     else if (!strcmp(s, "layouts"))
         build_layouts(m);
+    else if (!strcmp(s, "media"))
+        build_media(m);
     else if (!strcmp(s, "account"))
         build_account(m);
     else if (!strcmp(s, "wifi"))

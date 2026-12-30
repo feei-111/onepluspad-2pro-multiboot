@@ -2,7 +2,7 @@ diff --git a/package/UniXNUPkg/Library/UniXNULib/Boot.c b/package/UniXNUPkg/Libr
 index 4b1e737..65ec1d9 100644
 --- a/package/UniXNUPkg/Library/UniXNULib/Boot.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Boot.c
-@@ -19,15 +19,23 @@ RunAction (
+@@ -19,15 +19,26 @@ RunAction (
    switch (Entry->Action) {
      case UniXNUActionReset:
        UniXNULog ("action: reset");
@@ -20,13 +20,16 @@ index 4b1e737..65ec1d9 100644
 +    case UniXNUActionAndroid:
 +      UniXNULog ("action: android");
 +      return ErhaiBootActionAndroid ();
++    case UniXNUActionWindows:
++      UniXNULog ("action: windows");
++      return ErhaiBootActionWindows ();
 +    case UniXNUActionFastboot:
 +      UniXNULog ("action: fastboot");
 +      return ErhaiBootActionFastboot ();
      default:
        break;
    }
-@@ -113,6 +121,8 @@ UniXNUBootEntry (
+@@ -113,6 +124,8 @@ UniXNUBootEntry (
    EFI_LOADED_IMAGE_PROTOCOL  *Loaded;
    UINTN                      ExitDataSize;
    CHAR16                     *ExitData;
@@ -35,7 +38,7 @@ index 4b1e737..65ec1d9 100644
    VOID                       *FirmwareFdt;
  
    UniXNULog ("boot: entry '%a' (%s)", (Entry->Id != NULL) ? Entry->Id : "?", Entry->Title);
-@@ -131,6 +141,7 @@ UniXNUBootEntry (
+@@ -131,6 +144,7 @@ UniXNUBootEntry (
    Initrd       = NULL;
    InitrdSize   = 0;
    InitrdHandle = NULL;
@@ -43,7 +46,7 @@ index 4b1e737..65ec1d9 100644
  
    UniXNUSetEntryVariables (Entry);
  
-@@ -161,6 +172,14 @@ UniXNUBootEntry (
+@@ -161,6 +175,14 @@ UniXNUBootEntry (
      }
    }
  
@@ -58,7 +61,7 @@ index 4b1e737..65ec1d9 100644
    if (Entry->Type == UniXNUEntryXnu) {
      Status = RunXnu (Config, Entry, Fdt, FdtSize, Initrd, InitrdSize);
      goto Done;
-@@ -189,14 +208,17 @@ UniXNUBootEntry (
+@@ -189,14 +211,17 @@ UniXNUBootEntry (
      goto Done;
    }
  
@@ -79,7 +82,7 @@ index 4b1e737..65ec1d9 100644
    ExitData     = NULL;
    ExitDataSize = 0;
    Status       = gBS->StartImage (Image, &ExitDataSize, &ExitData);
-@@ -215,6 +237,10 @@ Done:
+@@ -215,6 +240,10 @@ Done:
    }
  
    UniXNUUninstallInitrd (InitrdHandle);
@@ -153,18 +156,20 @@ index 59db487..6f19d9a 100644
  
    Type = TomlGetString (Table, "type", "efi");
    if (AsciiStrCmp (Type, "efi") == 0) {
-@@ -1148,6 +1157,10 @@ AddEntry (
+@@ -1148,6 +1157,12 @@ AddEntry (
        Entry->Action = UniXNUActionShutdown;
      } else if (AsciiStrCmp (Action, "exit") == 0) {
        Entry->Action = UniXNUActionExit;
 +    } else if (AsciiStrCmp (Action, "android") == 0) {
 +      Entry->Action = UniXNUActionAndroid;
++    } else if (AsciiStrCmp (Action, "windows") == 0) {
++      Entry->Action = UniXNUActionWindows;
 +    } else if (AsciiStrCmp (Action, "fastboot") == 0) {
 +      Entry->Action = UniXNUActionFastboot;
      } else if (AsciiStrCmp (Action, "tools") == 0) {
        Entry->Action = UniXNUActionTools;
      } else {
-@@ -1163,7 +1176,8 @@ AddEntry (
+@@ -1163,7 +1178,8 @@ AddEntry (
    }
  
    Entry->Path   = MakePath (UNIXNU_CONFIG_DIR, Path);
@@ -174,7 +179,7 @@ index 59db487..6f19d9a 100644
    Entry->Confirm = UniXNUAsciiToUnicode (TomlGetString (Table, "confirm", NULL));
    {
      TOML_NODE  *Titles = TomlGet (Table, "confirm_titles");
-@@ -1289,7 +1303,7 @@ AddFallbackLoaders (
+@@ -1289,7 +1305,7 @@ AddFallbackLoaders (
    EFI_LOADED_IMAGE_PROTOCOL  *Self;
    CHAR16                     *SelfPath;
    UNIXNU_ENTRY                   *Entry;
@@ -183,7 +188,7 @@ index 59db487..6f19d9a 100644
    UINTN                      Actions;
    UINTN                      Found;
    CHAR16                     Title[48];
-@@ -1316,6 +1330,37 @@ AddFallbackLoaders (
+@@ -1316,6 +1332,37 @@ AddFallbackLoaders (
    Config->EntryCount -= Actions;
  
    Found = 0;
@@ -221,7 +226,7 @@ index 59db487..6f19d9a 100644
    for (Index = 0; Index < Count; Index++) {
      if (!UniXNUFileExists (Handles[Index], UNIXNU_FALLBACK_LOADER)) {
        continue;
-@@ -1419,14 +1464,27 @@ ApplyRoot (
+@@ -1419,14 +1466,27 @@ ApplyRoot (
      Config->Console = UniXNUConsoleAuto;
    }
  
@@ -280,18 +285,19 @@ index e3a1220..5094025 100644
  #include <Protocol/GraphicsOutput.h>
  #include <Protocol/UniXNUMenuPlugin.h>
  #include <Protocol/UniXNULoader.h>
-@@ -203,7 +204,9 @@ typedef enum {
+@@ -203,7 +204,10 @@ typedef enum {
    UniXNUActionReset,
    UniXNUActionShutdown,
    UniXNUActionExit,
 -  UniXNUActionTools
 +  UniXNUActionTools,
 +  UniXNUActionAndroid,
++  UniXNUActionWindows,
 +  UniXNUActionFastboot
  } UNIXNU_ACTION;
  
  typedef struct {
-@@ -214,6 +217,7 @@ typedef struct {
+@@ -214,6 +218,7 @@ typedef struct {
    EFI_HANDLE       Volume;      ///< Volume for Path/Dtb/Initrd.
    CHAR16           *Path;       ///< "\\EFI\\x.efi" or "fv:<GUID>".
    CHAR16           *Args;
@@ -299,7 +305,7 @@ index e3a1220..5094025 100644
    CHAR16           *Confirm;    ///< NULL, or the question shown before this entry boots (it never boots by countdown).
    CHAR16           **ConfirmTitles;  ///< Optional choices offered with the question; each adds ConfirmArgs[i] to Args.
    CHAR16           **ConfirmArgs;
-@@ -253,7 +257,8 @@ typedef enum {
+@@ -253,7 +258,8 @@ typedef enum {
  //
  typedef enum {
    UniXNUThemeDefault,
@@ -309,7 +315,7 @@ index e3a1220..5094025 100644
  } UNIXNU_THEME;
  
  #define UNIXNU_PORTRAIT_BELOW_DEFAULT  800   ///< width/height in thousandths.
-@@ -277,6 +282,7 @@ typedef struct {
+@@ -277,6 +283,7 @@ typedef struct {
    UNIXNU_LAYOUT      Layout;
    UINTN          PortraitBelow;    ///< Auto threshold, width/height in thousandths.
    UNIXNU_THEME       Theme;
@@ -317,12 +323,17 @@ index e3a1220..5094025 100644
    //
    // Injection, after kits are merged in.
    //
-@@ -314,6 +320,113 @@ UniXNUConfigLoad (
+@@ -314,6 +321,118 @@ UniXNUConfigLoad (
    OUT UNIXNU_CONFIG   *Config
    );
  
 +EFI_STATUS
 +ErhaiBootActionAndroid (
++  VOID
++  );
++
++EFI_STATUS
++ErhaiBootActionWindows (
 +  VOID
 +  );
 +
@@ -431,7 +442,7 @@ index e3a1220..5094025 100644
  // ---------------------------------------------------------------------------
  // Volumes and files (Volume.c)
  // ---------------------------------------------------------------------------
-@@ -617,6 +730,66 @@ UniXNUUiOcLikeDrawStatus (
+@@ -617,6 +736,66 @@ UniXNUUiOcLikeDrawStatus (
    IN CONST CHAR16   *Text
    );
  
@@ -498,7 +509,7 @@ index e3a1220..5094025 100644
  VOID
  UniXNULogoRender (
    OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Buffer,
-@@ -628,22 +801,28 @@ UniXNULogoRender (
+@@ -628,22 +807,28 @@ UniXNULogoRender (
  // Menu (Menu.c)
  // ---------------------------------------------------------------------------
  
@@ -533,7 +544,7 @@ index e3a1220..5094025 100644
  **/
  VOID
  UniXNUMenuRunTools (
-@@ -654,16 +833,17 @@ UniXNUMenuRunTools (
+@@ -654,16 +839,17 @@ UniXNUMenuRunTools (
  /**
    Ask the user to confirm an entry that has a `confirm` text. Without choices only the Enter key (the power key on a device with
    hardware keys) confirms and any other key cancels. With choices, Up/Down step through them and a final Cancel (selected first),

@@ -28,7 +28,7 @@ import main  # noqa: E402
 import setup_server as setup  # noqa: E402
 import tablet  # noqa: E402
 import test_install as host  # noqa: E402
-from layout import CFG, LAYOUT_SYSTEMS, MACOS_NAME, parse, shares  # noqa: E402
+from layout import ALL_SYSTEMS, CFG, LAYOUT_SYSTEMS, MACOS_NAME, parse, shares  # noqa: E402
 from sparse import BLOCK, MAGIC, write as sparse_write  # noqa: E402
 from transport import LocalFastboot, LocalSerial  # noqa: E402
 sys.path.insert(0, str(REPO / 'image'))
@@ -389,7 +389,9 @@ class FakeAssembly:
                           (main.SCAN + '/recipe.toml', b'locale = "zh_CN"'),
                           ('EFI/UniXNU/UniXNU.efi', b'unixnu ' + version.encode()),
                           ('EFI/BOOT/BOOTAA64.EFI', b'loader')] + (
-                [('EFI/UniXNU/Ext4Dxe.efi', b'ext4 ' + version.encode())] if 'linux' in LAYOUT_SYSTEMS[layout] else []):
+                [('EFI/UniXNU/Ext4Dxe.efi', b'ext4 ' + version.encode())] if 'linux' in ALL_SYSTEMS[layout] else []):
+            if 'windows' in ALL_SYSTEMS[layout] and rel.startswith('EFI/BOOT/'):
+                continue
             (esp / rel).parent.mkdir(parents=True, exist_ok=True)
             (esp / rel).write_bytes(data)
         (out / 'stage0.bin').write_bytes(self.fixtures.stage0_bytes)
@@ -441,7 +443,7 @@ class FakeAssembly:
         out, tree = self.outputs(layout, 'test-update', MACOS if inventory == RECORDS else NEXT)
         files = dict(payload=tree / 'EFI/DARWIN/BOOT.BIN', version=tree / 'EFI/DARWIN/VERSION',
                      uni_xnu_efi=tree / 'EFI/UniXNU/UniXNU.efi', stage0=out / 'stage0.bin', uefi_esp=out / 'uefi-esp.img')
-        if 'linux' in LAYOUT_SYSTEMS[layout]:
+        if 'linux' in ALL_SYSTEMS[layout]:
             files['ext4_dxe'] = tree / 'EFI/UniXNU/Ext4Dxe.efi'
         return dict(files=files)
 
@@ -608,6 +610,96 @@ class TabletFlows(unittest.TestCase):
         app.put = recording_put
         self.run_installer(app)
         return t, app
+
+    def test_windows_layout_transactions(self):
+        """Exercise real GPT/ESP/update transactions with a file-only stand-in for PE and the combined boot image."""
+        files = {role: self.dir / name for role, name in tablet.woa.ROLES.items()}
+        for role, path in files.items():
+            path.write_bytes(role.encode())
+        ms = ('EFI/Microsoft/Boot/bootmgfw.efi', 'EFI/Microsoft/Boot/BCD', 'EFI/BOOT/BOOTAA64.EFI')
+
+        def apply(app, table):
+            with app.esp(write=True) as root:
+                for rel in ms:
+                    app.put_bytes(root, rel, b'windows')
+            app.channel.tablet.events.append(('deploy', 'windows'))
+
+        def write(app, keep):
+            self.assertEqual(app.woa_path(), files['woa_uefi'])
+            app.channel.tablet.events.append(('mock-boot', 'boot_a'))
+
+        with mock.patch.dict(OWN_ENV, cmdline=OWN_ENV['cmdline'] + b' erhai.multiboot=erhai-windows-v1 erhai.release=0.16.0'), \
+             mock.patch.object(tablet.woa, 'boot_inputs', return_value=files), \
+             mock.patch.object(tablet.woa, 'Media') as media, \
+             mock.patch.object(tablet.TabletInstaller, 'write_boot', write):
+            media.return_value.apply.side_effect = apply
+            media.return_value.base = 'http://fixture'
+            media.return_value.opener.open.side_effect = lambda url, timeout: io.BytesIO(url.split('/')[-1].encode())
+            for key, systems in tablet.WINDOWS_LAYOUTS.items():
+                with self.subTest(key=key):
+                    t = self.tablet(name=key)
+                    t.assembly.SUMS = t.root / 'prebuilt.sha256'
+                    t.assembly.SUMS.write_text(''.join(f'{host.sha(n.encode())}  {n}\n'
+                                                       for n in tablet.PREBUILT['ARCHIVE_NAMES'].values()))
+                    app = self.installer(t, 'install', key)
+                    app.confirmed_table = t.table
+                    with contextlib.redirect_stdout(self.log):
+                        app.run()
+                    esp = t.esp()
+                    self.assertIn(('next-boot', 'windows'), t.events)
+                    self.assertIn(('erase', 'userdata'), t.events)
+                    self.assertIn(('erase', 'metadata'), t.events)
+                    self.assertLess(t.events.index(('deploy', 'windows')), t.events.index(('mock-boot', 'boot_a')))
+                    self.assertEqual(main.menu_config.parse_unixnu_toml(esp[main.MENU].decode())['systems'], systems)
+                    self.assertEqual(esp['EFI/UniXNU/UniXNU.efi'], b'uni_xnu_efi')
+                    self.assertEqual(main.identity.FILE in esp, 'macos' in systems)
+                    self.assertEqual('EFI/UniXNU/Ext4Dxe.efi' in esp, 'linux' in systems)
+                    self.assertTrue(all(esp[path] == b'windows' for path in ms))
+                    if 'macos' not in systems:
+                        continue
+                    original = t.table
+                    for action in ('update', 'reinstall-macos'):
+                        t.events.clear()
+                        changed = self.installer(t, action, key)
+                        with mock.patch.object(changed, 'keeps_boot', return_value=True), \
+                             contextlib.redirect_stdout(self.log):
+                            changed.run()
+                        self.assertEqual(original, t.table)
+                        self.assertFalse(any(e[0] in ('deploy', 'table', 'erase', 'format') for e in t.events))
+                        self.assertTrue(all(t.esp()[path] == b'windows' for path in ms))
+                        self.assertEqual(t.esp()['EFI/UniXNU/UniXNU.efi'], b'uni_xnu_efi')
+
+    def test_mixed_resume_stages_mac_archives_without_redeploying_windows(self):
+        key = 'android-macos-windows'
+        table = tablet.plan(host.stock_table(), key, 0)
+        t = self.tablet(table=table)
+        app = self.installer(t, 'install', key)
+        app.confirmed_table = table
+        app.table = table
+        app.model = {'name': 'opd2413'}
+        app.manifest = {}
+        state = dict(mode='install', serial=app.args.serial, layout=key, table=tablet.asdict(table),
+                     completed=['deploy:windows', 'assemble:macos'], region='zh_CN')
+        with mock.patch.object(app, 'read_esp', return_value={'state': state}), \
+             mock.patch.object(tablet.woa, 'boot_inputs', return_value={}), \
+             mock.patch.object(tablet.woa, 'Media') as media, mock.patch.object(app, 'stage_prebuilt') as stage, \
+             mock.patch.object(app, 'run_actions', side_effect=Stop), self.assertRaises(Stop):
+            app.install()
+        stage.assert_called_once()
+        media.return_value.check.assert_not_called()
+        self.assertTrue(app.resumed)
+
+    def test_missing_windows_media_stops_before_table(self):
+        t = self.tablet()
+        app = self.installer(t, 'install', 'android-macos-windows')
+        original = app.confirmed_table = t.table
+        with mock.patch.object(tablet.woa, 'boot_inputs', return_value={}), \
+             mock.patch.object(tablet.woa, 'Media') as media, contextlib.redirect_stdout(self.log):
+            media.return_value.check.side_effect = ValueError('No media')
+            with self.assertRaisesRegex(ValueError, 'No media'):
+                app.run()
+        self.assertEqual(t.table, original)
+        self.assertFalse(any(e[0] in ('table', 'erase', 'format', 'flash') for e in t.events))
 
     def test_install_writes_as_the_host_route_with_the_documented_differences(self):
         for layout in LAYOUT_SYSTEMS:
@@ -1467,13 +1559,14 @@ class Protocol(unittest.TestCase):
                     'change': (dict, type(None)), 'target_version': (str, type(None))},
         'progress': {'mode': str, 'percent': int, 'eta_s': (int, type(None)), 'steps': list,
                      'battery': (int, type(None)), 'charging': bool},
-        'done': {'mode': str, 'reboot_in': int, 'reserved': list, 'note': (str, type(None))},
+        'done': {'mode': str, 'reboot_in': int, 'reserved': list, 'deploy_windows': bool, 'note': (str, type(None))},
         'error': {'step': str, 'detail': str, 'log': (str, type(None))},
+        'media': {'state': str},
         'host_busy': {},
     }
     DEVICE = {'model': str, 'ram_gb': int, 'disk_gb': int, 'battery': (int, type(None)), 'charging': bool,
               'systems': list}
-    IDS = dict(erase={'android_data', 'android_system', 'macos_data', 'linux_data', 'all'},
+    IDS = dict(erase={'android_data', 'android_system', 'macos_data', 'linux_data', 'windows_data', 'all'},
                step={'check', 'partition', 'download', 'assemble', 'boot'}, reserved={'linux'},
                state={'pending', 'active', 'done'}, error={'auth', 'dhcp', 'dns', 'proxy', 'timeout', None},
                check={'checking', 'up_to_date', 'error'},
@@ -1500,11 +1593,13 @@ class Protocol(unittest.TestCase):
                 self.assertEqual(set(message['update_check']), {'state', 'version', 'detail'})
                 self.assertIn(message['update_check']['state'], self.IDS['check'])
         elif screen == 'layouts':
-            self.assertEqual([o['id'] for o in message['options']], list(LAYOUT_SYSTEMS))
+            self.assertEqual([o['id'] for o in message['options']], list(ALL_SYSTEMS))
             for option in message['options']:
-                self.assertEqual({name for name, _, _ in option['parts']}, set(LAYOUT_SYSTEMS[option['id']]))
+                self.assertEqual({name for name, _, _ in option['parts']}, set(ALL_SYSTEMS[option['id']]))
                 self.assertTrue(all(isinstance(gib, int) and least <= gib for _, gib, least in option['parts']))
             self.assertEqual(message['regions'], ['zh_CN', 'zh_TW', 'en_US', 'en_GB', 'ja_JP', 'ko_KR'])
+        elif screen == 'media':
+            self.assertIn(message['state'], ('unbound', 'usb', 'lan', 'checking', 'mismatch'))
         elif screen == 'wifi':
             self.assertIn(message['error'], self.IDS['error'])
             for network in message['networks']:
@@ -1599,7 +1694,9 @@ class Protocol(unittest.TestCase):
         again.start()
         again.handle(dict(action='mode', value='install'))
         self.assertEqual({o['id']: o['parts'][0][:2] for o in again.current()['options'] if 'android' in o['id']},
-                         {'android-macos': ['android', 16], 'android-linux-macos': ['android', 100]})
+                         {'android-macos': ['android', 16], 'android-linux-macos': ['android', 100],
+                          'android-windows': ['android', 200], 'android-macos-windows': ['android', 200],
+                          'android-linux-windows': ['android', 200]})
         # The assembly downloads first: the download step shows active, and the share done is the bytes'.
         downloading = [m for m in progress if dict((s['id'], s['state']) for s in m['steps'])['download'] == 'active']
         self.assertTrue(downloading)
@@ -1621,7 +1718,7 @@ class Protocol(unittest.TestCase):
     def test_account_only_when_seeding_data(self):
         server = setup.Server(lambda line: None, mark=lambda: None)
         server.probe = mock.Mock()
-        server.layouts = lambda: dict(screen='layouts')
+        server.layouts = lambda: dict(screen='layouts', options=[dict(id='macos')])
         server.confirm = lambda: dict(screen='confirm')
         server.online = lambda: True
         server.handle(dict(action='mode', value='reinstall-macos'))
@@ -1841,7 +1938,7 @@ class Protocol(unittest.TestCase):
         self.assertEqual((json.loads(sent[-1]), t.events), (dict(screen='host_busy'), before))
         server.handle(dict(action='confirm'))
         server.worker.join()
-        self.assertEqual(json.loads(sent[-1]), dict(screen='done', mode='install', reboot_in=setup.REBOOT_SECONDS, reserved=[], note=None))
+        self.assertEqual(json.loads(sent[-1]), dict(screen='done', mode='install', reboot_in=setup.REBOOT_SECONDS, reserved=[], deploy_windows=False, note=None))
         # The retry carried on from the ESP: the GPT and the ESP format were not done twice.
         self.assertEqual([e for e in t.events if e[0] in ('table', 'format')], [('table', 'gpt'), ('format', 'macos_esp',
                                                                                     str(t.table.part('macos_esp').first))])
@@ -1849,13 +1946,13 @@ class Protocol(unittest.TestCase):
         t.mark_report = 'WARNING boot_a is not marked'
         server.mode = 'update'
         server.run()
-        self.assertEqual(json.loads(sent[-1]), dict(screen='done', mode='update', reboot_in=0, reserved=[], note='unmarked'))
+        self.assertEqual(json.loads(sent[-1]), dict(screen='done', mode='update', reboot_in=0, reserved=[], deploy_windows=False, note='unmarked'))
         # Android in slot B needs the bootloader, by way of the user's computer.
         t.slots = host.slots_line(TabletFlows.aux[1], android='b')
         server.reboot_command = mock.Mock()
         server.mode = 'restore-android'
         server.run()
-        self.assertEqual(json.loads(sent[-1]), dict(screen='done', mode='restore-android', reboot_in=0, reserved=[], note='slot-b'))
+        self.assertEqual(json.loads(sent[-1]), dict(screen='done', mode='restore-android', reboot_in=0, reserved=[], deploy_windows=False, note='slot-b'))
         server.handle(dict(action='reboot'))
         server.reboot_command.assert_called_once_with('reboot-bootloader')
         for line in sent:
@@ -2245,6 +2342,198 @@ class SelfUpdate(unittest.TestCase):
 
     def test_another_build_of_the_same_version_has_a_directory_of_its_own(self):
         self.assertNotEqual(*(tablet.env_directory('0.17.0', f'a erhai.initrd_sha256={digit * 64} b') for digit in '12'))
+
+    def test_self_image_url_on_usb_and_without_companion(self):
+        own = dict(channel=tablet.woa.CHANNEL, url='https://github.com/feei-111/onepluspad-2pro-multiboot/releases/download/v1.0.1/installer.img')
+        for transport, media, expected in (
+                (tablet.media_usb.Opener, None, '/installer.img'),
+                (tablet.media_usb.Opener, 'http://localhost:18213', '/installer.img'),
+                (None, None, '/feei-111/onepluspad-2pro-multiboot/releases/download/v1.0.1/installer.img')):
+            app = mock.Mock(spec=tablet.TabletInstaller)
+            app.work = self.dir
+            app.own_env.return_value = (own, 'unused')
+            app.fb = mock.Mock()
+            app.fb.variable.return_value = '0x3'
+            app.channel = mock.Mock()
+            app.media = types.SimpleNamespace(base=media) if media else None
+            client = mock.Mock(spec=transport)
+            stream = io.BytesIO(b'img')
+            stream.headers = {'Content-Length': '3'}
+            client.open.return_value = stream
+            with mock.patch.object(tablet.media_usb, 'opener', return_value=client):
+                tablet.TabletInstaller.stage_environment(app, {})
+            url = client.open.call_args.args[0]
+            self.assertEqual(tablet.urllib.request.Request(url).selector, expected)
+            if transport is None:
+                self.assertEqual(url, own['url'])
+
+    def test_default_release_endpoints_use_the_multiboot_fork(self):
+        repo = 'feei-111/onepluspad-2pro-multiboot'
+        self.assertEqual(tablet.PREBUILT['DEFAULT_RELEASE_BASE'], f'https://github.com/{repo}/releases/download')
+        with mock.patch.object(tablet.woa, 'ROOT', self.dir), \
+             mock.patch.object(tablet.urllib.request, 'urlopen', return_value=io.BytesIO(b'[]')) as get:
+            self.assertIsNone(tablet.latest_release())
+            get.assert_called_once()
+            self.assertEqual(get.call_args.args[0].full_url, f'https://api.github.com/repos/{repo}/releases')
+
+    def test_fork_update_requires_a_matching_multiboot_image(self):
+        t = self.tablet()
+        env = t.root / 'etc/erhai-installer.json'
+        env.write_text(json.dumps(dict(json.loads(env.read_text()), channel=tablet.woa.CHANNEL)))
+        old = self.started(t)
+        release = Release('0.17.0')
+        with self.assertRaisesRegex(ValueError, 'matching Windows support'):
+            self.update(t, release)
+        self.assertEqual(self.started(t), old)
+        self.assertEqual(t.events, [])
+        files = released_env(release.image)
+        files['cmdline'] += b' erhai.multiboot=erhai-windows-v1 erhai.release=0.17.0'
+        with mock.patch(__name__ + '.released_env', return_value=files):
+            self.update(t, release)
+        self.assertEqual(self.started(t)[1], files)
+        self.assertEqual(t.events, [('next-boot', 'menu')])
+
+    def media_server(self, base='http://127.0.0.1:18213', online=False):
+        server = self.server(None, online=online)
+        self.press(server, action='mode', value='install')
+        self.enterContext(mock.patch.object(tablet.woa, 'ROOT', self.dir))
+        self.catalog = self.dir / 'release.json'
+        record = dict(channel=tablet.woa.CHANNEL)
+        if base:
+            files = [tablet.woa.WINDOWS_IMAGE, *tablet.woa.PE_REQUIRED]
+            record.update(base=base, edition='ARM64-Pro-3', wim_sha256='a'*64,
+                          media={name: dict(size=42, chunks=['b'*64]) for name in files})
+        self.catalog.write_text(json.dumps(record))
+        self.open_media = self.enterContext(mock.patch.object(tablet.media_usb, 'opener'))
+        return server
+
+    @staticmethod
+    def media_head(request, timeout):
+        if request.get_method() != 'HEAD':
+            raise AssertionError('The layout screen must not transfer files')
+        response = io.BytesIO()
+        response.headers = {'Content-Length': '42', 'X-Erhai-Content': 'b'*64}
+        return response
+
+    def test_public_windows_layouts_explain_binding_before_account_or_network(self):
+        server = self.media_server(base=None)
+        for key in tablet.WINDOWS_LAYOUTS:
+            self.assertEqual(self.press(server, action='layout', id=key), dict(screen='media', state='unbound'))
+            self.assertEqual(self.press(server, action='back')['selected'], key)
+        self.open_media.assert_not_called()
+        self.assertIsNone(server.worker)
+        self.assertEqual(self.press(server, action='layout', id='macos')['screen'], 'account')
+        self.assertEqual(self.press(server, action='default_account')['download_mib'], 13 * 1024)
+
+    def test_usb_disconnect_retry_and_back(self):
+        server = self.media_server(online=True)
+        key = 'android-windows'
+        selected = dict(action='layout', id=key, sizes=dict(android=123), region='ja_JP')
+        self.assertEqual(self.press(server, **selected), dict(screen='media', state='usb'))
+        self.assertEqual(self.press(server, action='confirm')['screen'], 'media')
+        back = self.press(server, action='back')
+        self.assertEqual((back['selected'], back['region']), (key, 'ja_JP'))
+        self.assertEqual(next(o for o in back['options'] if o['id'] == key)['parts'][0][1], 123)
+        self.press(server, **selected)
+        client = self.open_media.return_value = tablet.media_usb.Opener()
+        client.open = mock.Mock(side_effect=ConnectionRefusedError('stale socket'))
+        self.assertEqual(self.press(server, action='media_retry')['state'], 'usb')
+        client.open.side_effect = self.media_head
+        result = self.press(server, action='media_retry')
+        self.assertEqual(result['screen'], 'confirm')
+        self.assertIn(['android', 123], result['sizes'])
+        self.assertEqual(server.download_bytes(), 0)
+        self.assertIsNone(server.worker)
+        self.assertEqual(self.press(server, action='back')['screen'], 'layouts')
+        self.assertEqual(self.press(server, action='layout', id='android-linux-windows')['state'], 'mismatch')
+        self.press(server, action='back')
+        self.state.write_text('{"state":"DISCONNECTED"}')
+        self.assertEqual(self.press(server, action='layout', id='android-macos-windows')['screen'], 'account')
+        self.assertEqual(self.press(server, action='default_account')['download_mib'], 13 * 1024)
+
+    def test_only_matching_completed_windows_deployment_skips_the_source(self):
+        server = self.media_server(base=None)
+        key = 'android-windows'
+        table = tablet.plan(server.probe.table, key, 0)
+        server.probe.table = table
+        server.probe.existing = 'windows'
+        server.stopped = server.esp['state'] = dict(mode='install', serial=server.probe.args.serial, layout=key,
+                                                   table=tablet.asdict(table), completed=['deploy:windows'])
+        sizes = dict(android=shares(table, key)['android'])
+        self.assertEqual(self.press(server, action='layout', id=key, sizes=sizes)['screen'], 'confirm')
+        self.press(server, action='back')
+        self.assertEqual(self.press(server, action='layout', id=key, sizes=dict(android=120))['state'], 'unbound')
+        self.press(server, action='back')
+        self.assertEqual(self.press(server, action='layout', id='windows')['state'], 'unbound')
+
+    def test_lan_media_must_match_after_wifi(self):
+        server = self.media_server(base='http://media.example:18213')
+        client = self.open_media.return_value
+        shown = self.press(server, action='layout', id='windows')
+        self.assertEqual((shown['screen'], shown['download_mib']), ('wifi', 0))
+        client.open.assert_not_called()
+        self.state.write_text('{"state":"COMPLETED","ip":"10.0.0.2"}')
+        client.open.side_effect = OSError('offline')
+        with mock.patch.dict(os.environ):
+            self.assertEqual(self.press(server, action='wifi_connect', ssid='home')['state'], 'lan')
+            changed = self.press(server, action='change_network')
+            self.assertEqual((changed['screen'], changed['download_mib']), ('wifi', 0))
+            self.assertEqual(self.press(server, action='wifi_connect', ssid='other')['state'], 'lan')
+        client.open.side_effect = None
+        client.open.return_value.__enter__.return_value.headers = {'Content-Length': '42', 'X-Erhai-Content': 'c'*64}
+        self.assertEqual(self.press(server, action='media_retry')['state'], 'mismatch')
+        client.open.side_effect = self.media_head
+        self.assertEqual(self.press(server, action='media_retry')['screen'], 'confirm')
+        self.assertEqual(self.press(server, action='back')['screen'], 'layouts')
+
+    def test_leaving_media_check_discards_late_result(self):
+        server = self.media_server()
+        entered, release = threading.Event(), threading.Event()
+
+        def slow(request, timeout):
+            entered.set()
+            release.wait(5)
+            return self.media_head(request, timeout)
+
+        client = self.open_media.return_value = tablet.media_usb.Opener()
+        client.open = slow
+        server.handle(dict(action='layout', id='windows'))
+        blocked = server.checking
+        self.assertTrue(entered.wait(5))
+        self.assertEqual(server.current(), dict(screen='media', state='checking'))
+        self.assertEqual(self.press(server, action='back')['screen'], 'layouts')
+        self.press(server, action='layout', id='macos')
+        release.set()
+        blocked.join(5)
+        self.assertFalse(blocked.is_alive())
+        self.assertEqual(self.sent[-1]['screen'], 'account')
+
+    def test_lan_loss_at_confirmation_still_allows_back_before_partitioning(self):
+        server = self.media_server(base='http://media.example:18213', online=True)
+        self.open_media.return_value.open.side_effect = self.media_head
+        self.assertEqual(self.press(server, action='layout', id='windows')['screen'], 'confirm')
+        server.make = mock.Mock()
+        server.make.return_value.run.side_effect = tablet.woa.MediaError('lan', 'lost connection')
+        self.press(server, action='confirm')
+        server.worker.join(5)
+        self.assertEqual(self.sent[-1], dict(screen='media', state='lan'))
+        wifi = self.press(server, action='change_network')
+        self.assertTrue(wifi['can_back'])
+        self.assertEqual(self.press(server, action='back')['screen'], 'layouts')
+        server.make.return_value.run.assert_called_once()
+
+    def test_media_recheck_does_not_resume_an_erase(self):
+        server = self.media_server()
+        client = self.open_media.return_value = tablet.media_usb.Opener()
+        client.open = self.media_head
+        self.assertEqual(self.press(server, action='layout', id='windows')['screen'], 'confirm')
+        server.make = mock.Mock()
+        server.make.return_value.run.side_effect = tablet.woa.MediaError('usb', 'lost connection')
+        self.press(server, action='confirm')
+        server.worker.join(5)
+        self.assertEqual(self.sent[-1], dict(screen='media', state='usb'))
+        self.assertEqual(self.press(server, action='media_retry')['screen'], 'confirm')
+        server.make.return_value.run.assert_called_once()
 
     def test_the_newest_published_release_with_both_files_is_the_latest(self):
         def release(tag, *assets, draft=False):

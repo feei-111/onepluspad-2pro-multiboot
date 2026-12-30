@@ -57,6 +57,29 @@ This release improves reliability and everyday use. The desktop, the lock screen
 - **Installations that keep Android**: when Android is in slot B, or a system update has not finished, the installer says so and stops before it writes anything (#970, #977).
 - When the check for a new version fails, another network can be chosen, and the Wi-Fi step can be reached again before the installation starts; an interrupted reinstall resumes with its own settings; a reinstall of the same macOS reuses the files already downloaded. By @bisucrose, @percyHu1997, @matyle and @John962-65.
 
+## 1.0.3
+
+2026-12-30
+
+The installer checks Windows media as soon as you continue from the layout screen. Existing systems do not need a reinstall.
+
+- Clean Windows installs now distinguish an unbound installer, an unavailable USB companion, an unreachable LAN service and mismatched files.
+- Reconnect and check again, or go back without losing the region and partition sizes. A successful check still requires manual confirmation before installation.
+- Windows layouts without macOS no longer show a 13 GiB download. LAN users can switch Wi-Fi networks after a failed check.
+
+See the [Windows deployment guide](docs/WINDOWS.md).
+
+## 1.0.2
+
+2026-12-30
+
+This prerelease updates the OPD2413 multiboot installer. The macOS base stays at 27.3.1 (26C91).
+
+- Correct the GPU declaration in the WoA firmware so Windows detects Adreno 830.
+- Use WinRE from the owner's Windows 11 Pro ARM64 image for offline driver installation and check all 21 INF files. Verify boot targets by partition ID and set the BCD system flags required at first boot.
+- Provide a [device repair procedure](docs/WINDOWS.md) for Wi-Fi, audio, thermal control and sensors. Rebuild clean installation media with the source and assets from this release.
+- The individual repairs were verified on T200 hardware. The combined clean installation and cross-version upgrade still need hardware validation.
+
 ## 1.0.1
 
 2026-12-29
