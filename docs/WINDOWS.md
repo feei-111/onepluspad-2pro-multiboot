@@ -40,6 +40,17 @@ python3 -B tools/woa/serve.py "$private" --serial "$SERIAL"
 
 等电脑显示 `USB media ready`，再在平板选择布局。安装器只需临时引导，不能把它直接刷入 boot。不要上传个人生成的介质或绑定后的镜像。
 
+## Windows 介质检测
+
+包含此修复的安装器会在选择 Windows 布局并点击「继续」后检查安装文件。已发布的 v1.0.2 仍在确认安装后才检查。
+
+- 公开版提示「尚未绑定」时，请按上面的步骤从电脑启动绑定后的镜像。仅连接数据线无法补齐清单。
+- 已绑定的 USB 版找不到介质服务时，请直连电脑并启动 `serve.py`。电脑显示 `USB media ready` 后点「重新检测」。返回布局页时保留已选地区和容量。
+- 使用局域网介质服务时，先连接电脑所在的局域网。若文件不匹配，请确认电脑提供的是绑定时的同一套介质。
+- 纯 Windows、Android + Windows 和 Android + Ubuntu + Windows 通过 USB 获取介质时无需为此连接 Wi-Fi。含 macOS 的布局仍需联网获取 macOS 文件。
+
+重新检测通过后仍需手动确认安装。请保持介质服务运行，直到平板自动重启。
+
 ## 安装时会发生什么
 
 1. 电脑用 `fastboot boot` 临时启动改版安装器。电脑端 `tools/woa/serve.py --serial` 校验媒体后等待平板请求，触屏仍由平板控制。Windows 介质经直连 USB 数据线传输，无需 U 盘和扩展坞。macOS 组装沿用上游的联网下载流程。

@@ -673,6 +673,26 @@ class TabletFlows(unittest.TestCase):
                         self.assertTrue(all(t.esp()[path] == b'windows' for path in ms))
                         self.assertEqual(t.esp()['EFI/UniXNU/UniXNU.efi'], b'uni_xnu_efi')
 
+    def test_mixed_resume_stages_mac_archives_without_redeploying_windows(self):
+        key = 'android-macos-windows'
+        table = tablet.plan(host.stock_table(), key, 0)
+        t = self.tablet(table=table)
+        app = self.installer(t, 'install', key)
+        app.confirmed_table = table
+        app.table = table
+        app.model = {'name': 'opd2413'}
+        app.manifest = {}
+        state = dict(mode='install', serial=app.args.serial, layout=key, table=tablet.asdict(table),
+                     completed=['deploy:windows', 'assemble:macos'], region='zh_CN')
+        with mock.patch.object(app, 'read_esp', return_value={'state': state}), \
+             mock.patch.object(tablet.woa, 'boot_inputs', return_value={}), \
+             mock.patch.object(tablet.woa, 'Media') as media, mock.patch.object(app, 'stage_prebuilt') as stage, \
+             mock.patch.object(app, 'run_actions', side_effect=Stop), self.assertRaises(Stop):
+            app.install()
+        stage.assert_called_once()
+        media.return_value.check.assert_not_called()
+        self.assertTrue(app.resumed)
+
     def test_missing_windows_media_stops_before_table(self):
         t = self.tablet()
         app = self.installer(t, 'install', 'android-macos-windows')
@@ -1416,6 +1436,7 @@ class Protocol(unittest.TestCase):
                      'battery': (int, type(None)), 'charging': bool},
         'done': {'mode': str, 'reboot_in': int, 'reserved': list, 'unmarked': bool, 'deploy_windows': bool},
         'error': {'step': str, 'detail': str, 'log': (str, type(None))},
+        'media': {'state': str},
         'host_busy': {},
     }
     DEVICE = {'model': str, 'ram_gb': int, 'disk_gb': int, 'battery': (int, type(None)), 'charging': bool,
@@ -1452,6 +1473,8 @@ class Protocol(unittest.TestCase):
                 self.assertEqual({name for name, _, _ in option['parts']}, set(ALL_SYSTEMS[option['id']]))
                 self.assertTrue(all(isinstance(gib, int) and least <= gib for _, gib, least in option['parts']))
             self.assertEqual(message['regions'], ['zh_CN', 'zh_TW', 'en_US', 'en_GB', 'ja_JP', 'ko_KR'])
+        elif screen == 'media':
+            self.assertIn(message['state'], ('unbound', 'usb', 'lan', 'checking', 'mismatch'))
         elif screen == 'wifi':
             self.assertIn(message['error'], self.IDS['error'])
             for network in message['networks']:
@@ -2110,6 +2133,134 @@ class SelfUpdate(unittest.TestCase):
             self.update(t, release)
         self.assertEqual(self.started(t)[1], files)
         self.assertEqual(t.events, [('next-boot', 'menu')])
+
+    def media_server(self, base='http://127.0.0.1:18213', online=False):
+        server = self.server(None, online=online)
+        self.press(server, action='mode', value='install')
+        self.enterContext(mock.patch.object(tablet.woa, 'ROOT', self.dir))
+        self.catalog = self.dir / 'release.json'
+        record = dict(channel=tablet.woa.CHANNEL)
+        if base:
+            files = [tablet.woa.WINDOWS_IMAGE, *tablet.woa.PE_REQUIRED]
+            record.update(base=base, edition='ARM64-Pro-3', wim_sha256='a'*64,
+                          media={name: dict(size=42, chunks=['b'*64]) for name in files})
+        self.catalog.write_text(json.dumps(record))
+        self.open_media = self.enterContext(mock.patch.object(tablet.media_usb, 'opener'))
+        return server
+
+    @staticmethod
+    def media_head(request, timeout):
+        if request.get_method() != 'HEAD':
+            raise AssertionError('The layout screen must not transfer files')
+        response = io.BytesIO()
+        response.headers = {'Content-Length': '42', 'X-Erhai-Content': 'b'*64}
+        return response
+
+    def test_public_windows_layouts_explain_binding_before_account_or_network(self):
+        server = self.media_server(base=None)
+        for key in tablet.WINDOWS_LAYOUTS:
+            self.assertEqual(self.press(server, action='layout', id=key), dict(screen='media', state='unbound'))
+            self.assertEqual(self.press(server, action='back')['selected'], key)
+        self.open_media.assert_not_called()
+        self.assertIsNone(server.worker)
+        self.assertEqual(self.press(server, action='layout', id='macos')['screen'], 'account')
+        self.assertEqual(self.press(server, action='default_account')['download_mib'], 13 * 1024)
+
+    def test_usb_disconnect_retry_and_back(self):
+        server = self.media_server(online=True)
+        key = 'android-windows'
+        selected = dict(action='layout', id=key, sizes=dict(android=123), region='ja_JP')
+        self.assertEqual(self.press(server, **selected), dict(screen='media', state='usb'))
+        self.assertEqual(self.press(server, action='confirm')['screen'], 'media')
+        back = self.press(server, action='back')
+        self.assertEqual((back['selected'], back['region']), (key, 'ja_JP'))
+        self.assertEqual(next(o for o in back['options'] if o['id'] == key)['parts'][0][1], 123)
+        self.press(server, **selected)
+        client = self.open_media.return_value = tablet.media_usb.Opener()
+        client.open = mock.Mock(side_effect=ConnectionRefusedError('stale socket'))
+        self.assertEqual(self.press(server, action='media_retry')['state'], 'usb')
+        client.open.side_effect = self.media_head
+        result = self.press(server, action='media_retry')
+        self.assertEqual(result['screen'], 'confirm')
+        self.assertIn(['android', 123], result['sizes'])
+        self.assertEqual(server.download_bytes(), 0)
+        self.assertIsNone(server.worker)
+        self.assertEqual(self.press(server, action='back')['screen'], 'layouts')
+        self.assertEqual(self.press(server, action='layout', id='android-linux-windows')['state'], 'mismatch')
+        self.press(server, action='back')
+        self.state.write_text('{"state":"DISCONNECTED"}')
+        self.assertEqual(self.press(server, action='layout', id='android-macos-windows')['screen'], 'account')
+        self.assertEqual(self.press(server, action='default_account')['download_mib'], 13 * 1024)
+
+    def test_only_matching_completed_windows_deployment_skips_the_source(self):
+        server = self.media_server(base=None)
+        key = 'android-windows'
+        table = tablet.plan(server.probe.table, key, 0)
+        server.probe.table = table
+        server.probe.existing = 'windows'
+        server.stopped = server.esp['state'] = dict(mode='install', serial=server.probe.args.serial, layout=key,
+                                                   table=tablet.asdict(table), completed=['deploy:windows'])
+        sizes = dict(android=shares(table, key)['android'])
+        self.assertEqual(self.press(server, action='layout', id=key, sizes=sizes)['screen'], 'confirm')
+        self.press(server, action='back')
+        self.assertEqual(self.press(server, action='layout', id=key, sizes=dict(android=120))['state'], 'unbound')
+        self.press(server, action='back')
+        self.assertEqual(self.press(server, action='layout', id='windows')['state'], 'unbound')
+
+    def test_lan_media_must_match_after_wifi(self):
+        server = self.media_server(base='http://media.example:18213')
+        client = self.open_media.return_value
+        shown = self.press(server, action='layout', id='windows')
+        self.assertEqual((shown['screen'], shown['download_mib']), ('wifi', 0))
+        client.open.assert_not_called()
+        self.state.write_text('{"state":"COMPLETED","ip":"10.0.0.2"}')
+        client.open.side_effect = OSError('offline')
+        with mock.patch.dict(os.environ):
+            self.assertEqual(self.press(server, action='wifi_connect', ssid='home')['state'], 'lan')
+            changed = self.press(server, action='change_network')
+            self.assertEqual((changed['screen'], changed['download_mib']), ('wifi', 0))
+            self.assertEqual(self.press(server, action='wifi_connect', ssid='other')['state'], 'lan')
+        client.open.side_effect = None
+        client.open.return_value.__enter__.return_value.headers = {'Content-Length': '42', 'X-Erhai-Content': 'c'*64}
+        self.assertEqual(self.press(server, action='media_retry')['state'], 'mismatch')
+        client.open.side_effect = self.media_head
+        self.assertEqual(self.press(server, action='media_retry')['screen'], 'confirm')
+        self.assertEqual(self.press(server, action='back')['screen'], 'layouts')
+
+    def test_leaving_media_check_discards_late_result(self):
+        server = self.media_server()
+        entered, release = threading.Event(), threading.Event()
+
+        def slow(request, timeout):
+            entered.set()
+            release.wait(5)
+            return self.media_head(request, timeout)
+
+        client = self.open_media.return_value = tablet.media_usb.Opener()
+        client.open = slow
+        server.handle(dict(action='layout', id='windows'))
+        blocked = server.checking
+        self.assertTrue(entered.wait(5))
+        self.assertEqual(server.current(), dict(screen='media', state='checking'))
+        self.assertEqual(self.press(server, action='back')['screen'], 'layouts')
+        self.press(server, action='layout', id='macos')
+        release.set()
+        blocked.join(5)
+        self.assertFalse(blocked.is_alive())
+        self.assertEqual(self.sent[-1]['screen'], 'account')
+
+    def test_media_recheck_does_not_resume_an_erase(self):
+        server = self.media_server()
+        client = self.open_media.return_value = tablet.media_usb.Opener()
+        client.open = self.media_head
+        self.assertEqual(self.press(server, action='layout', id='windows')['screen'], 'confirm')
+        server.make = mock.Mock()
+        server.make.return_value.run.side_effect = tablet.woa.MediaError('usb', 'lost connection')
+        self.press(server, action='confirm')
+        server.worker.join(5)
+        self.assertEqual(self.sent[-1], dict(screen='media', state='usb'))
+        self.assertEqual(self.press(server, action='media_retry')['screen'], 'confirm')
+        server.make.return_value.run.assert_called_once()
 
     def test_the_newest_published_release_with_both_files_is_the_latest(self):
         def release(tag, *assets, draft=False):

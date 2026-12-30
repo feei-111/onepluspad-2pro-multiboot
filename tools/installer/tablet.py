@@ -644,21 +644,26 @@ class TabletInstaller(main.Installer):
             self.state['completed'].append(key)
             self.save_state()
 
-    def start(self, esp):
+    def resume_state(self, esp, layout, sizes):
         """The saved state of the same installation stopped part way, on the GPT it planned; None starts over."""
         state = esp.get('state')
         if not state or state.get('mode') != self.mode or state.get('serial') != self.args.serial or \
-                self.args.layout not in (None, state['layout']):
+                layout not in (None, state['layout']):
             return None
         saved = state['table']
         table = Table(saved['sectors'], saved['last'], saved['guid'], [Partition(**p) for p in saved['parts']])
         if table != self.table:
             return None
         made = shares(table, state['layout'])
-        if any(gib not in (None, made.get(system)) for system, gib in
-               (('android', self.args.android_gib), ('linux', self.args.linux_gib), ('windows', self.args.windows_gib))):
+        if any(sizes.get(key) not in (None, made.get(key)) for key in ('android', 'linux', 'windows')):
             return None
-        self.args.layout = state['layout']
+        return state
+
+    def start(self, esp):
+        state = self.resume_state(esp, self.args.layout, dict(android=self.args.android_gib, linux=self.args.linux_gib,
+                                                             windows=self.args.windows_gib))
+        if state:
+            self.args.layout = state['layout']
         return state
 
     def install(self):
@@ -684,7 +689,6 @@ class TabletInstaller(main.Installer):
             self.outputs.update(woa.boot_inputs(self.args.layout))
             if not keep:
                 need(self.confirmed_table == self.table, 'Live layout changed since confirmation')
-                self.media = woa.Media(self.args.layout)
         if resumed:
             # The assembled ESP files lived only in RAM: re-run assemble before files:macos_esp (like main.py verify-boot).
             if f'assemble:{MACOS_NAME}' in self.state['completed'] and 'files:macos_esp' not in self.state['completed']:
@@ -721,14 +725,18 @@ class TabletInstaller(main.Installer):
             self.state = dict(mode=self.mode, serial=self.args.serial, layout=self.args.layout, region=self.region,
                               account=bool(self.account), table=asdict(new), completed=[], esp=False, keep_android_linux=keep,
                               debug_channel=bool(esp.get('debug')))
-        if windows and not keep and 'deploy:windows' not in self.state['completed']:
+        deploy = windows and not keep and 'deploy:windows' not in self.state['completed']
+        stage = windows and mac and not keep and 'assemble:' + MACOS_NAME not in self.state['completed']
+        if deploy or stage:
+            self.media = woa.Media(self.args.layout)
+        if deploy:
             self.media.check(new)
             if 'android' in LAYOUT_SYSTEMS[self.args.layout] and not resumed:
                 # A former host install may have no ESP recovery archive. Its v4 Stage 0
                 # contains the original Android kernel, which read_android_v4 restores.
                 base = backup_dir / ('android' if record['android_source'] else 'current') / 'boot_a.img'
                 runpy.run_path(str(main.HOOK_TOOL))['read_android_v4'](base.read_bytes())
-        if windows and mac and not keep and 'assemble:' + MACOS_NAME not in self.state['completed']:
+        if stage:
             self.stage_prebuilt()
         if not keep and not resumed:
             self.stage_environment(esp)

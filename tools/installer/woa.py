@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 """Private, pinned multiboot release inputs. No fallback to an unmodified boot manager."""
 import hashlib
+import http.client
 import json
 from pathlib import Path
 import runpy
 import os
 import struct
 import subprocess
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -108,6 +111,14 @@ def describe(path):
     return dict(size=path.stat().st_size, chunks=pieces)
 
 
+class MediaError(OSError):
+    """A missing or incompatible source before the installer starts writing."""
+
+    def __init__(self, reason, detail):
+        super().__init__(detail)
+        self.reason = reason
+
+
 class Media:
     """Private media catalog embedded in installer.img. Verify each chunk before handing it to a writer."""
 
@@ -116,18 +127,28 @@ class Media:
         self.linux = 'linux' in WINDOWS_LAYOUTS[layout]
         self.root = root or ROOT
         manifest = json.loads((self.root / 'release.json').read_text())
-        need(manifest.get('channel') == CHANNEL and manifest.get('edition') == 'ARM64-Pro-3',
-             'Expected an ARM64 Windows 11 Pro installation set')
+        if manifest.get('channel') != CHANNEL or manifest.get('edition') != 'ARM64-Pro-3':
+            raise MediaError('unbound', 'Expected an ARM64 Windows 11 Pro installation set')
         self.base = manifest['base'].rstrip('/')
         self.files = manifest['media']
         self.wim_sha256 = manifest['wim_sha256']
         self.pe = sorted(name for name in self.files if name.startswith('pe/'))
         self.opener = media_usb.opener()
+        self.usb = isinstance(self.opener, media_usb.Opener)
+        self.local = urllib.parse.urlsplit(self.base).hostname in ('127.0.0.1', 'localhost', '::1')
 
     def check(self, table):
         kind = validate(table)
         need(windows_kind(kind, 'android' in WINDOWS_LAYOUTS[self.layout]) == self.layout, 'Media layout mismatch')
         self.bound = ticket(table)
+        self.check_source()
+        if self.linux:
+            subprocess.run(['unsquashfs', '-help'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for command in (['mkntfs', '--version'], ['ntfscat', '--version'], ['wimlib-imagex', '--version']):
+            subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def check_source(self):
+        # The layout screen has no partition GUIDs yet. Recheck the same files with the final ticket before writes.
         need(PE_REQUIRED.issubset(self.pe), 'Incomplete deployment PE')
         need(sum(self.files[f]['size'] for f in self.pe) <= (800 << 20), 'Deployment PE exceeds ESP budget')
         for name in self.pe:
@@ -137,19 +158,25 @@ class Media:
         required = [WINDOWS_IMAGE, *self.pe]
         if self.linux:
             required.extend([UBUNTU_IMAGE, UBUNTU_BOOT])
-            subprocess.run(['unsquashfs', '-help'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.total = self.done = 0
         for name in required:
             spec = self.files.get(name)
             need(spec and spec['size'] > 0 and len(spec['chunks']) == -(-spec['size'] // CHUNK),
                  'Missing media or invalid size: ' + name)
             request = urllib.request.Request(self.base + '/' + name, method='HEAD')
-            with self.opener.open(request, timeout=20) as response:
-                need(int(response.headers['Content-Length']) == spec['size'] and
-                     response.headers.get('X-Erhai-Content') == spec['chunks'][0], 'Wrong media: ' + name)
+            try:
+                with self.opener.open(request, timeout=20) as response:
+                    size = response.headers.get('Content-Length')
+                    digest = response.headers.get('X-Erhai-Content')
+            except (OSError, http.client.HTTPException, ValueError) as error:
+                reason = 'usb' if self.usb or self.local else 'lan'
+                if ((isinstance(error, FileNotFoundError) and error.errno is None) or
+                        (isinstance(error, urllib.error.HTTPError) and error.code == 404)):
+                    reason = 'mismatch'
+                raise MediaError(reason, str(error)) from error
+            if size != str(spec['size']) or digest != spec['chunks'][0]:
+                raise MediaError('mismatch', 'Wrong media: ' + name)
             self.total += spec['size']
-        for command in (['mkntfs', '--version'], ['ntfscat', '--version'], ['wimlib-imagex', '--version']):
-            subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def transfer(self, name, dst, events):
         spec = self.files[name]

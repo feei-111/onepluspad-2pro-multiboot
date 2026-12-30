@@ -37,7 +37,8 @@ enum {
     S_MAINTAIN, S_INSTALLED, S_THIS_RELEASE, S_LAYOUT_TITLE, S_RESIZE,
     S_RESIZE_TITLE, S_RESIZE_NOTE, S_RANGE, S_REST, S_REGION, S_CONTINUE, S_BACK, S_WIFI_TITLE,
     S_ACCOUNT, S_USER, S_REPEAT, S_DEFAULT, S_PUBLIC, S_RESERVED, S_BAD_USER, S_BAD_PASSWORD,
-    S_WIFI_NEED, S_SCAN, S_NO_NETWORKS, S_OPEN, S_NETWORK, S_PICK_NETWORK, S_PASSWORD, S_SHOW, S_HIDE,
+    S_MEDIA_TITLE, S_MEDIA_CHECK, S_MEDIA_USB, S_MEDIA_UNBOUND, S_MEDIA_LAN, S_MEDIA_MISMATCH, S_MEDIA_RETRY,
+    S_WIFI_MEDIA, S_WIFI_NEED, S_SCAN, S_NO_NETWORKS, S_OPEN, S_NETWORK, S_PICK_NETWORK, S_PASSWORD, S_SHOW, S_HIDE,
     S_PROXY, S_PROXY_HINT, S_CONNECT, S_CONNECTING, S_ERR_AUTH, S_ERR_DHCP, S_ERR_DNS, S_ERR_PROXY, S_ERR_TIMEOUT,
     S_CONFIRM_TITLE, S_CONFIRM_RESTORE, S_CONFIRM_INSTALLER, S_ERASE, S_KEEP,
     S_SIZES, S_CHANGE, S_LINUX_LATER, S_MINUTES, S_HOLD, S_STARTING, S_INSTALLING, S_UPDATING, S_RESTORING, S_ETA_MIN,
@@ -81,6 +82,22 @@ static const char *const STR[S_COUNT][2] = {
     [S_CONTINUE] = { "继续", "Continue" },
     [S_BACK] = { "返回", "Back" },
     [S_WIFI_TITLE] = { "连接 Wi‑Fi", "Connect to Wi‑Fi" },
+    [S_MEDIA_TITLE] = { "Windows 安装介质", "Windows installation media" },
+    [S_MEDIA_CHECK] = { "正在检查电脑提供的安装文件…", "Checking installation files on the computer…" },
+    [S_MEDIA_USB] = { "安装 Windows 需要电脑提供安装介质。请用 USB 数据线直连电脑，启动介质服务。"
+                      "等电脑显示 USB media ready 后，点「重新检测」。",
+                      "Connect the tablet directly to a computer by USB and start the media service. "
+                      "When the computer shows USB media ready, tap Check again." },
+    [S_MEDIA_UNBOUND] = { "此安装器尚未绑定 Windows 安装介质。请在电脑上按 docs/WINDOWS.md 准备介质，"
+                          "用 fastboot 临时启动绑定后的安装器，再启动介质服务。",
+                          "This installer has no Windows media binding. Follow docs/WINDOWS.md on the computer, "
+                          "boot the bound installer with fastboot, then start the media service." },
+    [S_MEDIA_LAN] = { "无法连接安装介质服务。请确认平板和电脑在同一局域网，并在电脑上启动介质服务。",
+                      "Cannot reach the media service. Connect both devices to the same network and start the service on the computer." },
+    [S_MEDIA_MISMATCH] = { "安装文件缺失或与当前安装器不匹配。请在电脑上检查介质服务使用的文件，确保它们与安装器配套。",
+                           "Files are missing or do not match this installer. Check that the computer is serving the matching media." },
+    [S_MEDIA_RETRY] = { "重新检测", "Check again" },
+    [S_WIFI_MEDIA] = { "请连接提供安装介质的电脑所在的局域网。", "Join the same local network as the computer serving the media." },
     [S_WIFI_NEED] = { "安装需要下载约 %s，请连接可以上网的网络。",
                       "The installer downloads about %s. Join a network with internet access." },
     [S_SCAN] = { "刷新", "Refresh" },
@@ -1063,11 +1080,16 @@ static void build_wifi(const cJSON *m)
     lv_obj_set_pos(l, M, 190);
     double mib = jnum(m, "download_mib", 0);
     snprintf(size, sizeof size, mib < 1024 ? "%.0f MiB" : "%.1f GiB", mib < 1024 ? mib : mib / 1024);
-    snprintf(a, sizeof a, T(S_WIFI_NEED), size);
+    if (mib > 0)
+        snprintf(a, sizeof a, T(S_WIFI_NEED), size);
+    else
+        snprintf(a, sizeof a, "%s", T(S_WIFI_MEDIA));
     l = text(root, a, F44, C_MUTED, 0);
     lv_obj_set_pos(l, M, 330);
     lv_obj_t *scan = button(root, 300, 120, T(S_SCAN), 0, on_action, "wifi_scan");
     lv_obj_set_pos(scan, M + 1500 - 300, 200);
+    if (mib == 0)
+        lv_obj_set_pos(button(root, 300, 120, T(S_BACK), 0, on_action, "back"), M + 840, 200);
 
     lv_obj_t *list = box(root, M, 450, 1500, 760, C_IDLE, C_BDR, 2, 28);
     lv_obj_set_scrollable(list, true);
@@ -1362,7 +1384,7 @@ static void fill_steps(const cJSON *m)
     cJSON_ArrayForEach(s, cJSON_GetObjectItemCaseSensitive(m, "steps")) {
         const char *state = jstr(s, "state") ? jstr(s, "state") : "pending";
         lv_obj_t *row = box(pg_steps, 0, 0, 1132, 156, -1, -1, 0, 0);
-        if (!strcmp(state, "active") && jstr(s, "id") && !strcmp(jstr(s, "id"), "download"))
+        if (!strcmp(state, "active") && jstr(s, "id") && !strcmp(jstr(s, "id"), "download") && jnum(s, "total_bytes", 0) > 0)
             lv_obj_remove_flag(pg_network, LV_OBJ_FLAG_HIDDEN);
         step_icon(row, state);
         int pending = strcmp(state, "done") && strcmp(state, "active");
@@ -1484,6 +1506,29 @@ static void build_done(const cJSON *m)
     button(col, 720, 150, T(restored ? S_REBOOT_ANDROID : (installer || windows) ? S_REBOOT_MENU : S_REBOOT), 1, on_reboot, NULL);
 }
 
+static void build_media(const cJSON *m)
+{
+    const char *state = jstr(m, "state");
+    int note = !state ? S_MEDIA_MISMATCH :
+               !strcmp(state, "checking") ? S_MEDIA_CHECK :
+               !strcmp(state, "unbound") ? S_MEDIA_UNBOUND :
+               !strcmp(state, "usb") ? S_MEDIA_USB :
+               !strcmp(state, "lan") ? S_MEDIA_LAN : S_MEDIA_MISMATCH;
+    lv_obj_t *card = box(root, 0, 0, 2200, LV_SIZE_CONTENT, C_IDLE, C_BDR, 2, 40);
+    lv_obj_set_style_pad_all(card, 96, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(card, 48, 0);
+    lv_obj_align(card, LV_ALIGN_CENTER, 0, 10);
+    text(card, T(S_MEDIA_TITLE), F96, C_FG, 2008);
+    text(card, T(note), F52, C_MUTED, 2008);
+    lv_obj_t *row = stack(card, LV_FLEX_FLOW_ROW, 40);
+    if (note != S_MEDIA_CHECK && note != S_MEDIA_UNBOUND)
+        button(row, 520, 150, T(S_MEDIA_RETRY), 1, on_action, "media_retry");
+    if (note == S_MEDIA_LAN)
+        button(row, 760, 150, T(S_CHANGE_NETWORK), 0, on_action, "change_network");
+    button(row, 400, 150, T(S_BACK), 0, on_action, "back");
+}
+
 /* ---- error ---- */
 
 static void build_error(const cJSON *m)
@@ -1548,6 +1593,8 @@ static void draw(const cJSON *m, int entering)
         build_welcome(m);
     else if (!strcmp(s, "layouts"))
         build_layouts(m);
+    else if (!strcmp(s, "media"))
+        build_media(m);
     else if (!strcmp(s, "account"))
         build_account(m);
     else if (!strcmp(s, "wifi"))

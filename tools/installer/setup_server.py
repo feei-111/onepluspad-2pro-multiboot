@@ -174,7 +174,8 @@ class Server(tablet.Events):
         self.mode = self.layout = None
         self.sizes = {}   # GiB by system, of the layout chosen
         self.change = None   # what an update does to macOS (TabletInstaller.new_macos)
-        self.checking = None   # the thread of the release check the welcome screen waits for
+        self.checking = None   # only the current release or media check may advance the interface
+        self.media_wifi = False
         self.target_release = None
         self.region = 'zh_CN'
         self.account = {}
@@ -336,7 +337,60 @@ class Server(tablet.Events):
         return dict(screen='layouts', disk_gb=probe.table.sectors * 4096 // GIB, options=options, selected=selected,
                     region=self.region, regions=list(tablet.REGIONS))
 
+    def after_layout(self):
+        if 'macos' in LAYOUT_SYSTEMS[self.layout]:
+            self.send(dict(screen='account', error=None))
+        else:
+            self.send(self.confirm())
+
+    def check_media(self, connected=False):
+        self.media_wifi = False
+        try:
+            media = tablet.woa.Media(self.layout)
+        except tablet.woa.MediaError as error:
+            self.send(dict(screen='media', state=error.reason))
+            return
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            self.report(f'Media catalog: {error}')
+            self.send(dict(screen='media', state='mismatch'))
+            return
+        if not media.usb:
+            if media.local:
+                self.send(dict(screen='media', state='usb'))
+                return
+            if not connected and not self.online():
+                self.choose_media_network()
+                return
+        self.send(dict(screen='media', state='checking'))
+        self.checking = threading.Thread(target=self.probe_media, args=(media,), daemon=True)
+        self.checking.start()
+
+    def choose_media_network(self):
+        self.media_wifi = True
+        self.send(self.wifi(networks=self.scan()))
+
+    def probe_media(self, media):
+        failure = None
+        try:
+            media.check_source()
+        except Exception as error:
+            self.report(f'Media check: {error}')
+            failure = error.reason if isinstance(error, tablet.woa.MediaError) else 'mismatch'
+        self.guarded(self.media_checked, failure)
+
+    def media_checked(self, failure):
+        if self.checking is not threading.current_thread():
+            return
+        self.checking = None
+        if failure:
+            self.send(dict(screen='media', state=failure))
+            return
+        self.history.pop()   # Back should return to the selected layout, not the completed check.
+        self.after_layout()
+
     def download_bytes(self):
+        if self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS and 'macos' not in LAYOUT_SYSTEMS[self.layout]:
+            return 0   # Windows and optional Ubuntu are transferred in the assembly step.
         if self.mode in ('check-update', 'update-installer'):
             return INSTALLER_DOWNLOAD_BYTES
         if self.mode == 'update' and not self.change:
@@ -346,7 +400,7 @@ class Server(tablet.Events):
     def wifi(self, networks=None, connecting=None, error=None):
         previous = self.current() if self.current() and self.current()['screen'] == 'wifi' else {}
         return dict(screen='wifi', networks=networks if networks is not None else previous.get('networks', []),
-                    connecting=connecting, error=error, download_mib=self.download_bytes() >> 20)
+                    connecting=connecting, error=error, download_mib=0 if self.media_wifi else self.download_bytes() >> 20)
 
     def online(self):
         try:
@@ -400,6 +454,10 @@ class Server(tablet.Events):
         self.history[-1] = self.wifi()
         if self.mode == 'check-update':
             self.check_for_update()
+            return
+        if self.media_wifi:
+            self.history.pop()
+            self.check_media(connected=True)
             return
         self.send(self.confirm())
 
@@ -525,6 +583,14 @@ class Server(tablet.Events):
             self.history.pop()   # the confirmation, which follows the Wi-Fi screen
             self.send(self.wifi(networks=self.scan()))
             return
+        except tablet.woa.MediaError as error:
+            # A companion can be disconnected after the layout check. Retry never confirms a write.
+            self.report(f'Media preflight: {error}')
+            self.progress = None
+            while self.history and self.current()['screen'] != 'layouts':
+                self.history.pop()
+            self.send(dict(screen='media', state=error.reason))
+            return
         except Exception as error:
             self.fail(self.active_step(), error)
             return
@@ -578,7 +644,15 @@ class Server(tablet.Events):
             return
         if self.yield_to_host():
             return
-        self.checking = None   # any other action leaves the welcome screen, or asks anew
+        if screen == 'media' and kind == 'change_network' and self.current()['state'] == 'lan':
+            self.history.pop()
+            self.choose_media_network()
+            return
+        if screen == 'media' and kind not in ('back', 'media_retry'):
+            return
+        if kind == 'media_retry' and (screen != 'media' or self.checking or self.current()['state'] == 'unbound'):
+            return
+        self.checking = None   # Ignore late results after navigation.
         if kind == 'default_system' and screen == 'welcome':
             boot = (self.current()['installed'] or {}).get('boot')
             target = action.get('value')
@@ -600,6 +674,7 @@ class Server(tablet.Events):
         elif kind == 'mode':
             self.mode = action['value']
             self.change = self.target_release = None
+            self.media_wifi = False
             self.account = {}
             self.layout, self.sizes = None, {}
             if self.mode in ('install', 'reinstall-macos'):
@@ -616,10 +691,16 @@ class Server(tablet.Events):
             self.layout, self.sizes = action['id'], action.get('sizes') or {}
             self.region = action.get('region', self.region)
             self.history[-1] = self.layouts()   # what Back shows
-            if 'macos' in LAYOUT_SYSTEMS[self.layout]:
-                self.send(dict(screen='account', error=None))
-            else:
-                self.send(self.wifi(networks=self.scan()) if self.needs_network() and not self.online() else self.confirm())
+            self.media_wifi = False
+            if self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS:
+                state = self.probe.resume_state(self.esp, self.layout, self.sizes)
+                if not state or 'deploy:windows' not in state['completed']:
+                    self.check_media()
+                    return
+            self.after_layout()
+        elif kind == 'media_retry':
+            self.history.pop()
+            self.check_media()
         elif kind in ('account', 'default_account') and screen == 'account':
             self.account = {}
             if kind == 'account':
@@ -665,11 +746,13 @@ class Server(tablet.Events):
             return
         if len(self.history) > 1:
             self.history.pop()
+            if self.current()['screen'] == 'layouts':
+                self.media_wifi = False
         self.resend()
 
     def needs_network(self):
         if self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS and 'macos' not in LAYOUT_SYSTEMS[self.layout]:
-            return not tablet.media_usb.SOCKET.is_socket()
+            return False
         return self.mode != 'restore-android'
 
 
