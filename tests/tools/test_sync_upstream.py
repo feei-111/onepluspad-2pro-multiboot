@@ -35,6 +35,7 @@ class Sync(unittest.TestCase):
         self.repo = root / 'checkout'
         git(root, 'init', '-b', 'main', str(source))
         commit(source, 'VERSION', '1.0.0')
+        commit(source, '.github/workflows/pr-check.yml', 'name: original')
         git(root, 'clone', '--bare', str(source), str(self.origin))
         git(root, 'clone', str(self.origin), str(self.repo))
         git(self.repo, 'config', f'url.{source}.insteadOf', 'https://github.com/yzddmr6/onepluspad-2pro-macos.git')
@@ -106,6 +107,54 @@ esac
                 self.release = original
         self.assertFalse((self.root / 'created').exists())
         self.assertEqual(git(self.origin, 'branch', '--list').strip(), '* main')
+
+    def test_workflows_wait_for_review_without_pushing_incoming_code(self):
+        git(self.source, 'push', str(self.origin), self.stable + ':refs/heads/upstream')
+        mirror = git(self.origin, 'rev-parse', 'upstream')
+        main = git(self.origin, 'rev-parse', 'main')
+        commit(self.source, '.github/workflows/pr-check.yml', 'name: changed')
+        commit(self.source, '.github/workflows/build.yml', 'name: build')
+        release = commit(self.source, 'VERSION', '1.2.0')
+        git(self.source, 'tag', 'v1.2.0')
+        self.release['tag_name'] = 'v1.2.0'
+        branch = 'sync/upstream-v1.2.0'
+        self.assertIn('PR 1', self.sync())
+        self.assertIn('--draft', (self.root / 'created').read_text())
+        self.assertEqual(git(self.origin, 'rev-parse', 'main'), main)
+        self.assertEqual(git(self.origin, 'rev-parse', 'upstream'), mirror)
+        self.assertEqual(git(self.origin, 'rev-parse', branch + '^'), main)
+        self.assertEqual(git(self.origin, 'diff', '--name-only', main, branch), PINS)
+        self.assertEqual(git(self.origin, 'show', branch + ':' + PINS),
+                         "UPSTREAM_VERSION = '1.2.0'\nUPSTREAM = '" + 'a' * 64 + "'")
+        body = (self.root / 'conflicts.md').read_text()
+        for path in ('pr-check.yml', 'build.yml', release, 'refs/heads/upstream'):
+            self.assertIn(path, body)
+        # Closing without removing the branch should allow a new PR, preserving any work.
+        git(self.repo, 'switch', branch)
+        tip = commit(self.repo, 'fork', 'maintainer edit')
+        git(self.repo, 'push', 'origin', branch)
+        git(self.repo, 'switch', '--detach', 'origin/main')
+        self.assertIn('PR 1', self.sync())
+        self.assertEqual(git(self.origin, 'rev-parse', branch), tip)
+        # A maintainer can merge the release into the prepared pins without rewriting history.
+        git(self.repo, 'switch', branch)
+        git(self.repo, 'push', 'origin', release + ':refs/heads/upstream')
+        self.assertEqual(git(self.origin, 'rev-parse', 'upstream'), release)
+        git(self.repo, 'merge', '--no-edit', release)
+        self.assertEqual(git(self.repo, 'show', 'HEAD:.github/workflows/pr-check.yml'), 'name: changed')
+
+    def test_workflow_deletion_with_source_conflict(self):
+        git(self.source, 'rm', '.github/workflows/pr-check.yml')
+        commit(self.source, 'VERSION', '1.2.0')
+        git(self.source, 'tag', 'v1.2.0')
+        self.release['tag_name'] = 'v1.2.0'
+        commit(self.repo, 'VERSION', '1.0.3')
+        git(self.repo, 'push', 'origin', 'main')
+        self.sync()
+        self.assertIn('--draft', (self.root / 'created').read_text())
+        body = (self.root / 'conflicts.md').read_text()
+        self.assertIn('.github/workflows/pr-check.yml', body)
+        self.assertIn('\nVERSION\n', body)
 
 
 if __name__ == '__main__':

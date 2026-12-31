@@ -101,8 +101,9 @@ T200 初装时，电脑端介质服务提供与安装器匹配的安装环境和
 
 [Sync upstream stable](https://github.com/feei-111/onepluspad-2pro-multiboot/actions/workflows/sync-upstream.yml) 每六小时检查一次，也可在 GitHub Actions 中选择 `main` 手动运行。任务按上游最新正式 Release 的标签同步，跳过预发布版和未发布提交。同步源码不会发布新版本或触发平板升级。
 
-- `upstream` 保留上游原始提交。无冲突时，任务将该提交合入 `main`，同步安装器版本和 SHA-256。
-- 遇到冲突时，任务从对应的上游提交创建 `sync/upstream-v…` 分支和一个 PR。`main` 保持原样，后续任务等待这个 PR 处理完毕。
+- `upstream` 保留上游原始提交。未改动工作流且无冲突时，任务将该提交合入 `main`，同步安装器版本和 SHA-256。
+- 上游改动 `.github/workflows/` 时，任务保留 `upstream` 和 `main`，从 `main` 开一个仅预填安装器版本和 SHA-256 的草稿 PR。按正文核对工作流和标签提交后，用具备工作流写权限的账号快进 `upstream`，再把原始提交合入草稿分支。解决列出的源码冲突、测试并推送后才能合并。无需给定时任务配置个人令牌。
+- 未改动工作流但有合并冲突时，任务从对应的上游提交创建 `sync/upstream-v…` 分支和一个 PR。`main` 保持原样，后续任务等待这个 PR 处理完毕。
 - 人工或 AI 可按 PR 内的命令将 `origin/main` 合入 PR 分支，处理冲突后核对 `tools/woa/package.py` 的版本和摘要。测试通过后用 **Create a merge commit** 合并，保留上游提交历史。仅关闭 PR 会让下次检查重新尝试。
 
 ## 维护者从上游基础镜像打包
