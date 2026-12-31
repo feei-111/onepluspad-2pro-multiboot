@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'tools/installer'))
@@ -134,8 +135,11 @@ def build(work, base, feed=None):
         put(work / 'ui/arm64/erhai-installer-ui', dest / 'ui/erhai-installer-ui')
         tools(work, root, tmp)
         multi = dest / 'multiboot'
-        files = {'stage0.bin': work / 'stage0/stage0.bin',
-                 'woa.img': work / 'inputs/erhai-uefi-20261223-rootdse-universal.img'}
+        zap = woa.ROLES['gpu_zap']
+        with zipfile.ZipFile(work / 'inputs/Erhai-WoA-Drivers-Standard-1226-1942.zip') as drivers:
+            (tmp / zap).write_bytes(drivers.read('Erhai-WoA-Drivers-Standard/Drivers/11_qcom_gpu/' + zap))
+        files = {'stage0.bin': work / 'stage0/stage0.bin', zap: tmp / zap,
+                 'woa.img': work / 'inputs/erhai-uefi-20261231.img'}
         for file in woa.ROLES.values():
             put(files.get(file, work / 'firmware' / file), multi / file)
         (multi / 'overlay.json').write_text(json.dumps(patch, sort_keys=True))

@@ -543,6 +543,12 @@ class TabletInstaller(main.Installer):
         nothing after 13 GiB of downloads needs the network, and not when the ESP holds it."""
         own, directory = self.own_env()
         with self.esp(write=True, table=table) as root:
+            if self.args.layout in WINDOWS_LAYOUTS:
+                # WindowsBoot/Adsp.c reads this before exposing GPU0 to Windows.
+                zap = self.file('gpu_zap')
+                rel = 'fw/' + woa.ROLES['gpu_zap']
+                if not (root / rel).is_file() or main.digest(root / rel) != main.digest(zap):
+                    self.put(root, rel, zap)
             if getattr(self, 'staged_env', None):
                 self.start_env(root, directory, self.staged_env)
             elif self.channel.run(f'if erhai-self-image {quote(root / directory)}; then echo present; fi') == 'present':
@@ -988,6 +994,8 @@ class TabletInstaller(main.Installer):
         self.args.layout = layout
         self.name_staged(self.installed_system(), self.esp_device())
         self.events.step('download')
+        if target in WINDOWS_LAYOUTS:
+            self.outputs['gpu_zap'] = preferred['gpu_zap']
         self.fetch_env(self.table)
         self.outputs.update(self.assemble_beside(change['place']) if change else self.boot_components())
         self.outputs.update(preferred)

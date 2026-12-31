@@ -3,6 +3,12 @@
 
 `main` 在[上游 macOS 正式版](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/latest)的四种布局之上，为 OPD2413 增加四种 Windows 布局。开发分支与已发布附件可能不同，安装时请使用同一发行标签的源码和附件。
 
+## 当前源码与已发布版本
+
+`main` 采用 20261231 版 WoA UEFI 原始载荷。Windows 布局在全新安装、断点恢复、重装 macOS 和系统更新时检查共享 ESP 的 `fw/gen80000_zap.mbn`，缺失或内容不符时写入已验证的 WoA v3 文件。保留其他固件。原生 UEFI 负责初始化 Adreno 830 并声明设备。已发布的 v1.1.0 附件仍沿用旧版引导。
+
+显卡 .215、触控 .209、手写笔、键盘、合盖现代待机及可选电源工具的源码单独维护在 [WoA Fork](https://github.com/feei-111/onepluspad-2pro-woa/tree/main/T200Pad)。本安装器仍使用下述 v3 驱动包，更新 macOS 不会自动替换 Windows 驱动或更改电源配置。
+
 ## 用 v1.1.0 准备 Windows 安装介质
 
 此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。512 GB 机型已通过分步修复进入 Windows 桌面，整合后的全新安装流程仍需实机验证。只查看分区预览时，请停在确认页。
@@ -57,7 +63,7 @@ python3 -B tools/woa/serve.py "$private" --serial "$SERIAL"
 2. 在「全新安装」选择布局、地区和容量。包含 macOS 时按原流程设置管理员。确认页按 GiB 向下取整。长按确认前不会重新分区。
 3. 安装器核对当前 GPT、固件、安装环境以及介质清单。正式全新安装改写 GPT 尾部、格式化 ESP、擦除 userdata 和 metadata，并重建 macos_nvram。保留 Android 系统固件和当前 init_boot_a、vendor_boot_a。T200 的 userdata 位置与原来相同，用户数据仍会清空。
 4. 安装器组装 macOS 或写入 Ubuntu，格式化 NTFS 系统卷及恢复卷。每 8 MiB 核对一次传输内容。Linux 下的 wimlib 把原始 install.wim、Drivers 目录和设备修复脚本一起搬到 Windows 卷，随后用 ntfscat 回读完整的 install.wim 并比较 SHA-256。这样避免了直接从 Linux 展开 Windows 时丢失扩展属性的问题。
-5. 安装器将基于 WinRE 的部署环境放到共享 ESP。组合引导会校验 WoA 原始镜像摘要，并将 GPU0 的 ACPI 设备状态初值 ZPRD 改为 1，重新计算 DSDT 与固件文件头校验和。安装和更新都使用这一逻辑。
+5. 安装器将基于 WinRE 的部署环境放到共享 ESP。v1.1.0 会在组合引导时修改 GPU0 的 ZPRD 初值。当前源码改用上文的原生初始化流程。
 6. 部署环境的 bind.exe 对照磁盘和分区 GUID、类型、位置与容量，将 ESP、Windows 和恢复分区映射为 S、W、R。仅在 C 和 W 指向同一目标卷时才使用 C 作为 DISM 的系统路径。
 7. DISM 应用 Windows 11 专业版索引 3，离线添加 21 套驱动，逐个确认 INF 已入库。安装器将未经修改的系统恢复镜像放到恢复分区。BCDBoot 生成引导后，安装器核对启动管理器、默认加载器和系统卷对应的 GPT 标识，并设置 BCD 的 System 和 TreatAsSystem。校验通过后清理临时引导文件。
 8. 后续重启继续选择 Windows，直至完成首次设置。T200 菜单默认仍是 macOS，倒计时 5 秒。
@@ -67,7 +73,7 @@ python3 -B tools/woa/serve.py "$private" --serial "$SERIAL"
 - 本机实测使用 Windows 11 专业版 ARM64 26300.9457。原 WinPE 创建 DISM 会话时返回 0x80004002。改用同镜像内的 WinRE 后，DISM 返回 0，21 份 INF 都已入库。新部署流程的日志在 `C:\Erhai\drivers.log` 和 `C:\Erhai\drivers.txt`。
 - WoA v3 使用项目自己的签名。实机此前已由用户授权导入两张项目证书，在线安装仍报 0xE0000243。离线日志仍有 0x800B0109，但完成了入库。实测未启用 Windows 测试模式。此流程不会自动导入根证书。未验证全新证书存储下的加载结果。
 - 若已入库的 Wi-Fi、音频或温控仍报代码 28，在管理员命令提示符运行 `C:\Erhai\RepairDevices.cmd`。它仅移除这三类设备中报代码 28 的实例，保留驱动包并扫描全机硬件变化，随后对代码 10 的传感器请求重启，最后列出剩余异常。已有系统可直接使用本分支的 `tools/woa/repair-devices.cmd`，无需重装。
-- 若设备管理器没有 `ACPI\HMRG0830`，已有驱动也无法绑定显卡。新源码的引导修复参考 [WoA 项目第 9 号问题](https://github.com/zlj857857-alt/onepluspad-2pro-woa/issues/9) 中的设备声明，并已在 OPD2413 验证。旧版安装器重新写入 boot_a 时可能覆盖该修复。
+- 若设备管理器没有 `ACPI\HMRG0830`，已有驱动也无法绑定显卡。使用 20261231 固件时，检查共享 ESP 的 `fw/gen80000_zap.mbn` 是否与 WoA v3 的 `11_qcom_gpu` 版本一致。macOS 源码树中同名文件的摘要不同。
 
 ## T200 分区
 
@@ -107,6 +113,11 @@ T200 初装时，电脑端介质服务提供与安装器匹配的安装环境和
 - 人工或 AI 可按 PR 内的命令将 `origin/main` 合入 PR 分支，处理冲突后核对 `tools/woa/package.py` 的版本和摘要。测试通过后用 **Create a merge commit** 合并，保留上游提交历史。仅关闭 PR 会让下次检查重新尝试。
 
 ## 维护者从上游基础镜像打包
+
+当前源码还需在工作目录的 `inputs/` 下放入两个构建输入。
+
+- `erhai-uefi-20261231.img` 的 SHA-256 应与 `tools/boot-hook.py` 的 `WOA_SHA256` 一致。该镜像由本机维护者提供，旧版 v3 附件中的 20261223 镜像不适用。
+- `Erhai-WoA-Drivers-Standard-1226-1942.zip` 来自前述 WoA v3。打包时只提取其中的 `Drivers/11_qcom_gpu/gen80000_zap.mbn`，并独立核对 `tools/installer/woa.py` 中的 `ZAP_SHA256`。
 
 从 `tools/woa/package.py` 读取 `UPSTREAM_VERSION`，将该版上游的七个发行附件放在工作目录的 `inputs/v<上游版本>/`。例如本 Fork 的 v1.1.0 使用 `inputs/v1.1.0/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
 

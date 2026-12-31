@@ -41,7 +41,8 @@ def repack(source, output, private):
         need(manifest['channel'] == woa.CHANNEL and manifest['version'] == version, 'Wrong multiboot release')
         # Binding published assets must use the same boot composition as a build from source.
         multi = record.parent
-        HOOK['read_woa']((multi / woa.ROLES['woa_uefi']).read_bytes())
+        for layout in woa.WINDOWS_LAYOUTS:
+            woa.boot_inputs(layout, multi)
         shutil.copyfile(woa.HOOK, root / 'opt/erhai/src/tools/boot-hook.py')
         for field in ('base', 'edition', 'media', 'wim_sha256'):
             manifest.pop(field, None)

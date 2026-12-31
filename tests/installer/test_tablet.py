@@ -627,7 +627,8 @@ class TabletFlows(unittest.TestCase):
         for role, path in files.items():
             path.write_bytes(role.encode())
         ms = ('EFI/Microsoft/Boot/bootmgfw.efi', 'EFI/Microsoft/Boot/BCD', 'EFI/BOOT/BOOTAA64.EFI',
-              'boot/boot.sdi', 'sources/boot.wim', 'fw/gen80000_zap.mbn')
+              'boot/boot.sdi', 'sources/boot.wim', 'fw/other.mbn')
+        zap = 'fw/gen80000_zap.mbn'
 
         def apply(app, table):
             with app.esp(write=True) as root:
@@ -636,6 +637,7 @@ class TabletFlows(unittest.TestCase):
             app.channel.tablet.events.append(('deploy', 'windows'))
 
         def write(app, keep):
+            self.assertEqual(app.channel.tablet.esp().get(zap), b'gpu_zap')
             self.assertEqual(app.woa_path(), files['woa_uefi'])
             app.channel.tablet.events.append(('mock-boot', 'boot_a'))
 
@@ -669,7 +671,12 @@ class TabletFlows(unittest.TestCase):
                     if 'macos' not in systems:
                         continue
                     original = t.table
+                    store = t.root / 'espfs' / f'sda{original.part("macos_esp").number}'
                     for action in ('update', 'reinstall-macos'):
+                        if action == 'update':
+                            (store / zap).unlink()
+                        else:
+                            (store / zap).write_bytes(b'wrong firmware')
                         t.events.clear()
                         changed = self.installer(t, action, key)
                         with mock.patch.object(changed, 'keeps_boot', return_value=True), \
@@ -679,6 +686,15 @@ class TabletFlows(unittest.TestCase):
                         self.assertFalse(any(e[0] in ('deploy', 'table', 'erase', 'format') for e in t.events))
                         self.assertTrue(all(t.esp()[path] == b'windows' for path in ms))
                         self.assertEqual(t.esp()['EFI/UniXNU/UniXNU.efi'], b'uni_xnu_efi')
+                        self.assertEqual(t.esp()[zap], b'gpu_zap')
+                    stopped = self.installer(t, 'reinstall-macos', key, run=1)
+                    self.stop_after(stopped, 'boot:boot_a')
+                    (store / zap).unlink()
+                    again = self.installer(t, 'reinstall-macos', key, run=2)
+                    with contextlib.redirect_stdout(self.log):
+                        again.run()
+                    self.assertTrue(again.resumed)
+                    self.assertEqual(t.esp()[zap], b'gpu_zap')
 
     def test_mixed_resume_stages_mac_archives_without_redeploying_windows(self):
         key = 'android-macos-windows'

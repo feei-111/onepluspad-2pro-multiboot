@@ -20,7 +20,9 @@ from layout import ALL_SYSTEMS, CFG, SECTOR, WINDOWS_LAYOUTS, need, parse, valid
 ROOT = Path('/opt/erhai/multiboot')
 HOOK = Path(__file__).resolve().parents[1] / 'boot-hook.py'
 ROLES = {'stage0': 'stage0.bin', 'uefi_esp': 'uefi-esp.img', 'uni_xnu_efi': 'UniXNU.efi',
-         'woa_uefi': 'woa.img', 'ext4_dxe': 'Ext4Dxe.efi'}
+         'woa_uefi': 'woa.img', 'gpu_zap': 'gen80000_zap.mbn', 'ext4_dxe': 'Ext4Dxe.efi'}
+# WoA v3 11_qcom_gpu. The macOS firmware directory has a different file of the same name.
+ZAP_SHA256 = 'c67fa4d6c78357a7d04cee8fbc450e88ed351e423a9a679d823c2cbca1af4432'
 CHANNEL = 'erhai-windows-v1'
 
 
@@ -46,6 +48,7 @@ def boot_inputs(layout, root=None):
         path = root / name
         need(path.is_file() and sha(path) == record['sha256'][name], 'Incorrect boot input ' + name)
         result[key] = path
+    need(sha(result['gpu_zap']) == ZAP_SHA256, 'Incorrect OPD2413 WoA GPU ZAP')
     hook = runpy.run_path(str(HOOK))
     stage = result['stage0'].read_bytes()
     hook['validate_stage0_template'](stage)
