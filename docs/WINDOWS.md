@@ -5,26 +5,26 @@
 
 ## 当前源码与已发布版本
 
-`main` 采用 20261231 版 WoA UEFI 原始载荷。Windows 布局在全新安装、断点恢复、重装 macOS 和系统更新时检查共享 ESP 的 `fw/gen80000_zap.mbn`，缺失或内容不符时写入已验证的 WoA v3 文件。保留其他固件。原生 UEFI 负责初始化 Adreno 830 并声明设备。已发布的 v1.1.0 附件仍沿用旧版引导。
+v1.2.0 采用 20261231 版 WoA UEFI 原始载荷。Windows 布局在全新安装、断点恢复、重装 macOS 和系统更新时检查共享 ESP 的 `fw/gen80000_zap.mbn`，缺失或内容不符时写入已验证的 WoA v3 文件。保留其他固件。原生 UEFI 负责初始化 Adreno 830 并声明设备。已发布的 v1.1.0 附件仍沿用旧版引导。
 
-显卡 .215、触控 .209、手写笔、键盘、合盖现代待机及可选电源工具的源码单独维护在 [WoA Fork](https://github.com/feei-111/onepluspad-2pro-woa/tree/main/T200Pad)。本安装器仍使用下述 v3 驱动包，更新 macOS 不会自动替换 Windows 驱动或更改电源配置。
+显卡 .215、触控 .209、手写笔、键盘、合盖现代待机及可选电源工具的源码单独维护在 [WoA Fork](https://github.com/feei-111/onepluspad-2pro-woa/tree/c10b845e7e961b682ab4f56c633caab72c6d74d8/T200Pad)。本安装器仍使用下述 v3 驱动包，更新 macOS 不会自动替换 Windows 驱动或更改电源配置。
 
-## 用 v1.1.0 准备 Windows 安装介质
+## 用 v1.2.0 准备 Windows 安装介质
 
 此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。512 GB 机型已通过分步修复进入 Windows 桌面，整合后的全新安装流程仍需实机验证。只查看分区预览时，请停在确认页。
 
 公开的 `installer.img` 支持启动安装界面、查看布局和接收此 Fork 的更新。Windows 全新安装还需要绑定本机介质。公开镜像移除了构建机的局域网地址和介质清单。未绑定时，Windows 全新安装会在分区前停止。
 
-从本仓库 [v1.1.0 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.1.0) 下载 v1.1.0 源码和同版本的七个附件。请使用同一版本的附件生成并绑定本地介质。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.1.0/`。
+从本仓库 [v1.2.0 正式版页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.2.0) 下载 v1.2.0 源码和同版本的七个附件。请使用同一版本的附件生成并绑定本地介质。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.2.0/`。
 
 准备以下本地输入。
 
 - 将微软 Windows 11 ARM64 中文版 ISO 中的 `sources/install.wim`、`efi/` 和 `boot/` 按原目录复制到 `../private/windows/`。安装器从索引 3 的 Windows 11 专业版中提取 ARM64 WinRE。其他索引不适用。
-- 从 [WoA v3](https://github.com/zlj857857-alt/onepluspad-2pro-woa/releases/tag/v3-drivers-20261226) 下载 `Erhai-WoA-Drivers-Standard-1226-1942.zip` 放入 `../private/`。安装器内的 WoA UEFI 来自该项目的 20261223 通用版。
+- 从 [WoA v3](https://github.com/zlj857857-alt/onepluspad-2pro-woa/releases/tag/v3-drivers-20261226) 下载 `Erhai-WoA-Drivers-Standard-1226-1942.zip` 放入 `../private/`。v1.2.0 安装器已包含 20261231 版 WoA UEFI。
 - 将 `MINGW_INCLUDE` 设为本机包含 `windows.h` 的 MinGW-w64 目录。将 `SERIAL` 设为平板的 fastboot 序列号。
 
 ```bash
-dist=../dist/v1.1.0
+dist=../dist/v1.2.0
 private=../private
 mkdir -p "$private/media"
 (cd "$dist" && sha256sum -c PREBUILT-SHA256SUMS)
@@ -63,7 +63,7 @@ python3 -B tools/woa/serve.py "$private" --serial "$SERIAL"
 2. 在「全新安装」选择布局、地区和容量。包含 macOS 时按原流程设置管理员。确认页按 GiB 向下取整。长按确认前不会重新分区。
 3. 安装器核对当前 GPT、固件、安装环境以及介质清单。正式全新安装改写 GPT 尾部、格式化 ESP、擦除 userdata 和 metadata，并重建 macos_nvram。保留 Android 系统固件和当前 init_boot_a、vendor_boot_a。T200 的 userdata 位置与原来相同，用户数据仍会清空。
 4. 安装器组装 macOS 或写入 Ubuntu，格式化 NTFS 系统卷及恢复卷。每 8 MiB 核对一次传输内容。Linux 下的 wimlib 把原始 install.wim、Drivers 目录和设备修复脚本一起搬到 Windows 卷，随后用 ntfscat 回读完整的 install.wim 并比较 SHA-256。这样避免了直接从 Linux 展开 Windows 时丢失扩展属性的问题。
-5. 安装器将基于 WinRE 的部署环境放到共享 ESP。v1.1.0 会在组合引导时修改 GPU0 的 ZPRD 初值。当前源码改用上文的原生初始化流程。
+5. 安装器将基于 WinRE 的部署环境放到共享 ESP。v1.2.0 使用上文的原生 GPU 初始化流程。
 6. 部署环境的 bind.exe 对照磁盘和分区 GUID、类型、位置与容量，将 ESP、Windows 和恢复分区映射为 S、W、R。仅在 C 和 W 指向同一目标卷时才使用 C 作为 DISM 的系统路径。
 7. DISM 应用 Windows 11 专业版索引 3，离线添加 21 套驱动，逐个确认 INF 已入库。安装器将未经修改的系统恢复镜像放到恢复分区。BCDBoot 生成引导后，安装器核对启动管理器、默认加载器和系统卷对应的 GPT 标识，并设置 BCD 的 System 和 TreatAsSystem。校验通过后清理临时引导文件。
 8. 后续重启继续选择 Windows，直至完成首次设置。T200 菜单默认仍是 macOS，倒计时 5 秒。
@@ -93,7 +93,7 @@ OPD2413，512 GB，16 GB 内存，4096 字节逻辑扇区。第 1 至 14 项边�
 
 ## 日常更新
 
-从 v1.0.1、v1.0.2 或 v1.0.3 升级时，先从启动菜单进入「安装与更新」，联网检查新版本并更新安装环境。重新进入新版安装器，含 macOS 的布局可继续选择保留数据的系统更新。仅更新安装环境不会改写 `boot_a` 或补装 Windows 驱动。已经修好显卡和驱动的设备无需重装。只需重新匹配已入库驱动的用户可直接使用上面的修复脚本。
+从 v1.0.1 至 v1.1.0 的预发布版升级时，先从启动菜单进入「安装与更新」，联网检查新版本并更新安装环境。重新进入新版安装器，含 macOS 的布局可继续选择保留数据的系统更新。仅更新安装环境不会改写 `boot_a` 或补装 Windows 驱动。已经修好显卡和驱动的设备无需重装。只需重新匹配已入库驱动的用户可直接使用上面的修复脚本。
 
 「检查新版本」默认读取 `feei-111/onepluspad-2pro-multiboot` 的 GitHub Releases。安装器、校验清单和 macOS 移植组件使用这个仓库的版本附件。上游只用于开发时同步代码。没有符合条件的新版本时继续使用当前版本。平板会校验安装器摘要、版本和多系统标记，校验失败时保留原有菜单入口。
 
@@ -114,12 +114,14 @@ T200 初装时，电脑端介质服务提供与安装器匹配的安装环境和
 
 ## 维护者从上游基础镜像打包
 
+从 Git 克隆的源码打包前，请运行 `git submodule update --init -- woa`。打包脚本从 `woa/` 读取许可声明，放在安装环境的 `/usr/share/doc/erhai-woa/`。源码 ZIP 不含子模块内容，使用上文的发行附件绑定 Windows 介质时无需另行获取子模块。
+
 当前源码还需在工作目录的 `inputs/` 下放入两个构建输入。
 
 - `erhai-uefi-20261231.img` 的 SHA-256 应与 `tools/boot-hook.py` 的 `WOA_SHA256` 一致。该镜像由本机维护者提供，旧版 v3 附件中的 20261223 镜像不适用。
 - `Erhai-WoA-Drivers-Standard-1226-1942.zip` 来自前述 WoA v3。打包时只提取其中的 `Drivers/11_qcom_gpu/gen80000_zap.mbn`，并独立核对 `tools/installer/woa.py` 中的 `ZAP_SHA256`。
 
-从 `tools/woa/package.py` 读取 `UPSTREAM_VERSION`，将该版上游的七个发行附件放在工作目录的 `inputs/v<上游版本>/`。例如本 Fork 的 v1.1.0 使用 `inputs/v1.1.0/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
+从 `tools/woa/package.py` 读取 `UPSTREAM_VERSION`，将该版上游的七个发行附件放在工作目录的 `inputs/v<上游版本>/`。例如本 Fork 的 v1.2.0 使用 `inputs/v1.2.0/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
 
 ```bash
 python3 -B tools/woa/package.py ../multiboot-work --public

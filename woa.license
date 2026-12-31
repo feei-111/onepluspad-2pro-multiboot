@@ -1,0 +1,3 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+This covers the Git link metadata only. Files in the linked project retain
+their own terms and copyright notices. See woa/NOTICE.md and woa/LICENSES/.

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+[submodule "woa"]
+	path = woa
+	url = https://github.com/feei-111/onepluspad-2pro-woa.git

@@ -7,6 +7,8 @@
 
 2026-12-31
 
+**T200 multiboot release.** The native WoA UEFI initializes the Adreno 830. The installer checks the GPU firmware on the shared ESP and restores it when needed. The `woa/` submodule provides the Windows driver and accessory sources. Updating macOS leaves installed Windows drivers in place.
+
 This release runs Docker and Linux virtual machines on the tablet itself. External displays offer more desktop sizes, HiDPI ones included, one program can use more memory, and sleep, charging and the on-screen keyboard are more reliable.
 
 **Docker and Linux virtual machines**

@@ -134,6 +134,10 @@ def build(work, base, feed=None):
         put(REPO / 'boot/installer/device', root / 'bin/installer-device')
         put(work / 'ui/arm64/erhai-installer-ui', dest / 'ui/erhai-installer-ui')
         tools(work, root, tmp)
+        for notice in ('NOTICE.md', 'LICENSES/Mu-UEFI-BSD-2-Clause-Patent.txt'):
+            source = REPO / 'woa' / notice
+            need(source.is_file(), 'Run git submodule update --init -- woa before packaging')
+            put(source, root / 'usr/share/doc/erhai-woa' / notice)
         multi = dest / 'multiboot'
         zap = woa.ROLES['gpu_zap']
         with zipfile.ZipFile(work / 'inputs/Erhai-WoA-Drivers-Standard-1226-1942.zip') as drivers:
