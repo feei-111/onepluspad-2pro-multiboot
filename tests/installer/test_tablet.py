@@ -56,6 +56,8 @@ MENU_ABL = ('oplusboot.mode=normal oplusboot.prjname=24926 oplusboot.rpmb_enable
 BOOT_PARTN = {'boot_a': 12, 'boot_b': 48}
 BOOT_FLAGS = {12: '003F000000000000', 48: '0082000000000000'}
 VERSION_PROPS = {'com.android.build.boot.os_version': '15.0.0', 'com.android.build.boot.security_patch': '2026-11-01'}
+# The header of the menu the assembly makes.
+MENU_TITLE = 'Assembled Pad'
 RECORDING = os.environ.get('ERHAI_PROTOCOL_RECORDING')
 # The installer environment these tests run in, and where the ESP keeps it.
 OWN_ENV = {name: b'installer ' + name.encode() for name in tablet.ENV[:3]} | dict(cmdline=OWN.encode())
@@ -267,7 +269,10 @@ class FakeShell(LocalSerial):
             elif words[1].startswith('--set-alignment'):
                 fake = host.FakeSerial(t.table, b'')
                 fake.run(command)
-                t.table = fake.table
+                before, t.table = t.table, fake.table
+                for p in before.parts:
+                    if p.name == 'macos_esp' and not any((p.first, p.last) == (q.first, q.last) for q in t.table.parts):
+                        shutil.rmtree(self.root / f'espfs/sda{p.number}')
                 t.sysfs()
                 t.events.append(('table', 'gpt'))
             return ''
@@ -331,6 +336,9 @@ class FakeSystem:
     def differs(self):
         return self.new is not None and self.new != self.installed
 
+    def isc_missing(self):
+        return ()
+
     def free_runs(self):
         return [(1000 * i, size * main.GIB // BLOCK) for i, size in enumerate(self.tablet.free, 1)]
 
@@ -388,6 +396,7 @@ class FakeAssembly:
                           (main.SCAN + '/root-inventory.json', json.dumps(dict(records=records)).encode()),
                           (main.SCAN + '/recipe.toml', b'locale = "zh_CN"'),
                           ('EFI/UniXNU/UniXNU.efi', b'unixnu ' + version.encode()),
+                          (main.MENU, main.menu_config.generate_unixnu_toml(ALL_SYSTEMS[layout], title=MENU_TITLE).encode()),
                           ('EFI/BOOT/BOOTAA64.EFI', b'loader')] + (
                 [('EFI/UniXNU/Ext4Dxe.efi', b'ext4 ' + version.encode())] if 'linux' in ALL_SYSTEMS[layout] else []):
             if 'windows' in ALL_SYSTEMS[layout] and rel.startswith('EFI/BOOT/'):
@@ -536,6 +545,7 @@ class TabletFlows(unittest.TestCase):
         self.assertNotIn(tablet.STATE, files)
         main.identity.unpack(files[main.identity.FILE])
         menu = files[main.MENU].decode()
+        self.assertEqual(main.menu_config.parse_unixnu_toml(menu)['title'], MENU_TITLE)
         self.assertIn('id = "installer"', menu)
         self.assertIn(f'args_file = "/{OWN_DIR}/cmdline"', menu)
         self.assertEqual(len(tomllib.loads(menu)['entry']), len(LAYOUT_SYSTEMS[layout]) + 4)
@@ -616,7 +626,8 @@ class TabletFlows(unittest.TestCase):
         files = {role: self.dir / name for role, name in tablet.woa.ROLES.items()}
         for role, path in files.items():
             path.write_bytes(role.encode())
-        ms = ('EFI/Microsoft/Boot/bootmgfw.efi', 'EFI/Microsoft/Boot/BCD', 'EFI/BOOT/BOOTAA64.EFI')
+        ms = ('EFI/Microsoft/Boot/bootmgfw.efi', 'EFI/Microsoft/Boot/BCD', 'EFI/BOOT/BOOTAA64.EFI',
+              'boot/boot.sdi', 'sources/boot.wim', 'fw/gen80000_zap.mbn')
 
         def apply(app, table):
             with app.esp(write=True) as root:
@@ -1039,6 +1050,62 @@ class TabletFlows(unittest.TestCase):
                 self.run_installer(self.installer(t, 'install', 'macos', run=1))
                 self.assertEqual(self.backup(t), self.backup(first))
 
+    def test_a_cut_leaves_androids_boot_and_a_way_back_in(self):
+        """Before each write of an installation over an earlier one: Android's original boot image is on the tablet, and where the
+        ESP stays the boot menu starts the installer from it."""
+        for case, mode, layout, sizes, stays in (
+                ('in place', 'install', 'macos', None, True), ('another layout', 'install', 'android-linux-macos', None, False),
+                ('other sizes', 'install', 'android-macos', dict(android=96), False),
+                ('macOS again', 'reinstall-macos', None, None, True)):
+            with self.subTest(case):
+                t, _ = self.install('android-macos', self.tablet(name=case.replace(' ', '-')))
+                before = t.table.part('macos_esp')
+                app = self.installer(t, mode, layout, run=1, sizes=sizes)
+                states = []
+
+                def watched(write, t=t, stays=stays, states=states):
+                    def call(*args, **kwargs):
+                        files = t.esp()
+                        states.append(files)
+                        kept = tablet.BACKUP + '/android/boot_a.img', tablet.BACKUP + '/backup.json'
+                        self.assertTrue(self.boot_a(t) == self.android_boot or
+                                        kept[1] in files and files.get(kept[0]) == self.android_boot)
+                        if stays:
+                            directory = main.menu_config.installer_directory(files[main.MENU].decode())
+                            self.assertEqual({name: files.get(f'{directory}/{name}') for name in tablet.ENV}, OWN_ENV)
+                            self.assertIn('EFI/UniXNU/UniXNU.efi', files)
+                        return write(*args, **kwargs)
+                    return call
+                app._stage_put, app.drop_others = watched(app._stage_put), watched(app.drop_others)
+                app.fb.flash, app.channel.simple = watched(app.fb.flash), watched(app.channel.simple)
+                self.run_installer(app)
+                self.assertGreater(len(states), 20)
+                self.check_installed(t, layout or 'android-macos', **(sizes or {}))
+                after = t.table.part('macos_esp')
+                self.assertEqual((before.first, before.last) == (after.first, after.last), stays)
+
+    def test_an_installation_leaves_init_boot_and_vendor_boot_as_they_are(self):
+        """Ubuntu's here, with Android's on the ESP that the new GPT takes away: only restore-android writes them."""
+        t, _ = self.install('macos')
+        ubuntu = {name: host.sealed_boot(b'ubuntu ' + name.encode(), host.AUX_BYTES) for name in ('init_boot_a', 'vendor_boot_a')}
+        for name, data in ubuntu.items():
+            (t.root / 'dev/disk/by-partlabel' / name).write_bytes(data)
+        self.run_installer(self.installer(t, 'install', 'linux-macos', run=1))
+        self.check_installed(t, 'linux-macos')
+        self.assertEqual({name: (t.root / 'dev/disk/by-partlabel' / name).read_bytes() for name in ubuntu}, ubuntu)
+        for name, data in zip(('init_boot_a', 'vendor_boot_a'), self.aux):
+            self.assertEqual(self.esp_files(t)[f'{tablet.BACKUP}/android/{name}.img'], data)
+
+    def test_an_installation_stopped_between_the_gpt_and_the_backup_still_has_androids_boot(self):
+        for index, (layout, sizes) in enumerate([('android-linux-macos', None), ('android-macos', dict(android=96)), ('macos', None)]):
+            with self.subTest(layout=layout, sizes=sizes):
+                t, _ = self.install('android-macos', self.tablet(name=f'between-{index}'))
+                self.stop_after(self.installer(t, 'install', layout, run=1, sizes=sizes), 'table:gpt')
+                self.run_installer(self.installer(t, 'install', layout, run=2, sizes=sizes))
+                self.check_installed(t, layout, **(sizes or {}))
+                self.run_installer(self.installer(t, 'restore-android'))
+                self.assertEqual((self.boot_a(t), t.table), (self.android_boot, host.stock_table()))
+
     def test_a_full_install_keeps_the_tablets_debug_channel(self):
         t, _ = self.install('android-linux-macos')
         self.assertFalse(main.menu_config.debug_channel(self.esp_files(t)[main.MENU].decode()))
@@ -1138,7 +1205,7 @@ class TabletFlows(unittest.TestCase):
         t.events.clear()
         app = self.installer(t, 'update')
         self.run_installer(app)
-        self.assertEqual([e for e in t.events if e[0] == 'isc'], [('isc',)])
+        self.assertEqual([e for e in t.events if e[0] == 'isc'], [])   # no volume is missing
         files = self.esp_files(t)
         self.assertEqual(files['EFI/DARWIN/BOOT.BIN'], b'payload test-update')
         self.assertEqual(files['EFI/DARWIN/BOOT.PREV.BIN'], b'payload test-new')
@@ -1496,6 +1563,16 @@ class TabletFlows(unittest.TestCase):
             frame = shown.sent[-1]
             self.assertEqual((frame['battery'], frame['charging']), (capacity, online))
 
+    def test_a_pen_s_battery_is_not_the_tablet_s(self):
+        # As the kernel's HID battery publishes itself (hid-input.c, hidinput_setup_battery); it comes after "battery".
+        t = self.tablet()
+        t.power(74, False)
+        pen = t.root / 'sys/class/power_supply/hid-0018:22D9:0001.0001-battery'
+        pen.mkdir()
+        for name, value in (('type', 'Battery'), ('scope', 'Device'), ('capacity', 5), ('status', 'Charging'), ('online', 1)):
+            (pen / name).write_text(f'{value}\n')
+        self.assertEqual(self.installer(t, 'install', 'macos').power(), (74, False))
+
     def test_unreadable_battery_attributes_leave_the_charge_unknown(self):
         t = self.tablet()
         battery = t.root / 'sys/class/power_supply/battery'
@@ -1563,6 +1640,7 @@ class Protocol(unittest.TestCase):
         'error': {'step': str, 'detail': str, 'log': (str, type(None))},
         'media': {'state': str},
         'host_busy': {},
+        'charging': {'battery': int, 'charging': bool, 'filling': bool},   # from the interface itself (main.c)
     }
     DEVICE = {'model': str, 'ram_gb': int, 'disk_gb': int, 'battery': (int, type(None)), 'charging': bool,
               'systems': list}
@@ -1721,6 +1799,7 @@ class Protocol(unittest.TestCase):
         server.layouts = lambda: dict(screen='layouts', options=[dict(id='macos')])
         server.confirm = lambda: dict(screen='confirm')
         server.online = lambda: True
+        server.send(dict(screen='welcome'))
         server.handle(dict(action='mode', value='reinstall-macos'))
         server.handle(dict(action='layout', id='macos'))
         self.assertEqual(server.current()['screen'], 'account')
@@ -1736,6 +1815,7 @@ class Protocol(unittest.TestCase):
         server.handle(dict(action='default_account'))
         self.assertFalse(server.account)
         for mode in ('update', 'restore-android'):
+            server.send(dict(screen='welcome'))
             server.handle(dict(action='mode', value=mode))
             self.assertEqual(server.current()['screen'], 'confirm')
 
@@ -1745,6 +1825,7 @@ class Protocol(unittest.TestCase):
         server = setup.Server(sent.append, net='/nonexistent/erhai-net', release={}, reboot=lambda a: None,
                               installer_options={}, mark=lambda: None)
         server.probe = type('Probe', (), {'installed_layout': lambda self: 'macos', 'new_macos': lambda self: None})()
+        server.send(dict(screen='welcome'))
         server.handle(dict(action='mode', value='update'))
         error = self.check(sent[-1])
         self.assertEqual((error['screen'], error['step']), ('error', 'check'))
@@ -1765,6 +1846,7 @@ class Protocol(unittest.TestCase):
             server.online = lambda: True
             watch = threading.Thread(target=server.watch_host, daemon=True)
             watch.start()
+            server.send(server.welcome())
             server.handle(dict(action='check_update'))
             check = server.checking
             host.touch()
@@ -2074,11 +2156,11 @@ class Protocol(unittest.TestCase):
             inst = tablet.TabletInstaller(mode, **kwargs)
             orig_files = inst.write_esp_files
 
-            def flaky_files(table, keep):
+            def flaky_files(table):
                 if fail_files:
                     fail_files.pop()
                     raise RuntimeError('simulated ESP write failure')
-                return orig_files(table, keep)
+                return orig_files(table)
             inst.write_esp_files = flaky_files
             return inst
 
@@ -2216,7 +2298,7 @@ class SelfUpdate(unittest.TestCase):
         self.runs += 1
         t = Tablet(self.dir / f'tablet-{self.runs}', table, b'boot', (b'init', b'vendor'))
         esp = t.root / 'espfs' / f'sda{table.part("macos_esp").number}'
-        menu = main.menu_config.set_installer(main.menu_config.generate_unixnu_toml(LAYOUT_SYSTEMS[layout]), directory)
+        menu = main.menu_config.set_installer(main.menu_config.generate_unixnu_toml(LAYOUT_SYSTEMS[layout], title='Pad'), directory)
         for rel, data in {f'{directory}/{name}': data for name, data in OWN_ENV.items()}.items() | {
                 tablet.BACKUP + '/android/boot_a.img': b'stock boot', tablet.LOG: b'log', main.MENU: menu.encode(),
                 'EFI/DARWIN/VERSION': b'{"version":"0.16.0","macos":"27.3"}', main.identity.FILE: bytes(64)}.items():
@@ -2669,7 +2751,7 @@ class SelfUpdate(unittest.TestCase):
 
     def test_an_update_shows_what_it_downloads(self):
         # The kernel collection's member and the prebuilt archives; the environment where the ESP has another.
-        for directory, mib in ((OWN_DIR, 45), (tablet.DIR + '/0.15.0-b2b2b2b2', 141)):
+        for directory, mib in ((OWN_DIR, 49), (tablet.DIR + '/0.15.0-b2b2b2b2', 145)):
             server = self.server(lambda: None, online=False, directory=directory)
             server.probe.new_macos = lambda: None
             shown = self.press(server, action='mode', value='update')

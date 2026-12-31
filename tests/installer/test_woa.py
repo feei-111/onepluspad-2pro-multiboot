@@ -45,7 +45,7 @@ class Layouts(unittest.TestCase):
                         self.assertEqual(key, woa.windows_kind(kind, 'android' in systems))
                         self.assertEqual(t.parts[-1].last, t.last)
                         self.assertEqual(layout.WINRE_FLAGS, t.part('winre').flags)
-                    menu = main.menu_config.generate_unixnu_toml(systems)
+                    menu = main.menu_config.generate_unixnu_toml(systems, title='Pad')
                     menu = main.menu_config.set_installer(menu, 'EFI/erhai-installer/1.0.1-12345678')
                     self.assertEqual(main.menu_config.parse_unixnu_toml(menu)['systems'], systems)
                     self.assertIn('id = "installer"', menu)
