@@ -1,0 +1,126 @@
+<!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
+# OPD2413 多系统安装与实测记录
+
+`main` 在[上游 macOS 正式版](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/latest)的四种布局之上，为 OPD2413 增加四种 Windows 布局。开发分支与已发布附件可能不同，安装时请使用同一发行标签的源码和附件。
+
+## 用 v1.1.0 准备 Windows 安装介质
+
+此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。512 GB 机型已通过分步修复进入 Windows 桌面，整合后的全新安装流程仍需实机验证。只查看分区预览时，请停在确认页。
+
+公开的 `installer.img` 支持启动安装界面、查看布局和接收此 Fork 的更新。Windows 全新安装还需要绑定本机介质。公开镜像移除了构建机的局域网地址和介质清单。未绑定时，Windows 全新安装会在分区前停止。
+
+从本仓库 [v1.1.0 预发布页面](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.1.0) 下载 v1.1.0 源码和同版本的七个附件。请使用同一版本的附件生成并绑定本地介质。以下步骤使用 Linux 主机，在解压后的源码目录中执行。需要 Python 3.12 或更新版本、cpio、wimlib、Clang、LLVM、LLD、MinGW-w64 头文件、adb 和 fastboot。将七个附件放到源码目录外的 `../dist/v1.1.0/`。
+
+准备以下本地输入。
+
+- 将微软 Windows 11 ARM64 中文版 ISO 中的 `sources/install.wim`、`efi/` 和 `boot/` 按原目录复制到 `../private/windows/`。安装器从索引 3 的 Windows 11 专业版中提取 ARM64 WinRE。其他索引不适用。
+- 从 [WoA v3](https://github.com/zlj857857-alt/onepluspad-2pro-woa/releases/tag/v3-drivers-20261226) 下载 `Erhai-WoA-Drivers-Standard-1226-1942.zip` 放入 `../private/`。安装器内的 WoA UEFI 来自该项目的 20261223 通用版。
+- 将 `MINGW_INCLUDE` 设为本机包含 `windows.h` 的 MinGW-w64 目录。将 `SERIAL` 设为平板的 fastboot 序列号。
+
+```bash
+dist=../dist/v1.1.0
+private=../private
+mkdir -p "$private/media"
+(cd "$dist" && sha256sum -c PREBUILT-SHA256SUMS)
+tools/woa/build-probe "$private/pe" "$MINGW_INCLUDE" bind
+python3 -B tools/woa/make-deploy.py "$private/windows" "$private/Erhai-WoA-Drivers-Standard-1226-1942.zip" "$private/pe/bind.exe" "$private/media/pe"
+```
+
+上述命令会一并生成 `media/pe/` 和 `media/install.pwm`，两者需配套使用。请在电脑时间准确时构建，部署工具会把过早的固件时钟校正到工具构建时间。
+
+仅 Android + Ubuntu + Windows 需要在绑定前另行执行 `bash tools/woa/make-ubuntu /path/to/ubuntu-pad2pro-v1.0.2-rootfs.squashfs "$private"`。此步骤使用 [Ubuntu v1.0.2](https://github.com/yzddmr6/onepluspad-2pro-mainline/releases/tag/v1.0.2) 合并后的 SquashFS，需安装 unsquashfs 和 aarch64-linux-gnu-gcc。
+
+下一步会在电脑上生成新的 `../private/release/`，其中的镜像绑定了自己的文件清单。使用这个镜像和同一目录下的配套文件。将已解锁的平板置于 bootloader fastboot 并保持 USB 直连。
+
+```bash
+python3 -B tools/woa/repack.py "$dist" --bind "$private"
+fastboot -s "$SERIAL" boot "$private/release/installer.img"
+python3 -B tools/woa/serve.py "$private" --serial "$SERIAL"
+```
+
+等电脑显示 `USB media ready`，再在平板选择布局。安装器只需临时引导，不能把它直接刷入 boot。不要上传个人生成的介质或绑定后的镜像。
+
+## Windows 介质检测
+
+从 v1.0.3 起，选择包含 Windows 的全新安装布局并点击「继续」时，安装器会检查介质。旧版 v1.0.2 在确认安装后才检查。
+
+- 公开版提示「尚未绑定」时，请按上面的步骤从电脑启动绑定后的镜像。仅连接数据线无法补齐清单。
+- 已绑定的 USB 版找不到介质服务时，请直连电脑并启动 `serve.py`。电脑显示 `USB media ready` 后点「重新检测」。返回布局页时保留已选地区和容量。
+- 使用局域网介质服务时，先连接电脑所在的局域网。连错网络时可点「更换网络或代理」。若文件不匹配，请确认电脑提供的是绑定时的同一套介质。
+- 纯 Windows、Android + Windows 和 Android + Ubuntu + Windows 通过 USB 获取介质时无需为此连接 Wi-Fi。含 macOS 的布局仍需联网获取 macOS 文件。
+
+重新检测通过后仍需手动确认安装。请保持介质服务运行，直到平板自动重启。
+
+## 安装时会发生什么
+
+1. 电脑用 `fastboot boot` 临时启动改版安装器。电脑端 `tools/woa/serve.py --serial` 校验媒体后等待平板请求，触屏仍由平板控制。Windows 介质经直连 USB 数据线传输，无需 U 盘和扩展坞。macOS 组装沿用上游的联网下载流程。
+2. 在「全新安装」选择布局、地区和容量。包含 macOS 时按原流程设置管理员。确认页按 GiB 向下取整。长按确认前不会重新分区。
+3. 安装器核对当前 GPT、固件、安装环境以及介质清单。正式全新安装改写 GPT 尾部、格式化 ESP、擦除 userdata 和 metadata，并重建 macos_nvram。保留 Android 系统固件和当前 init_boot_a、vendor_boot_a。T200 的 userdata 位置与原来相同，用户数据仍会清空。
+4. 安装器组装 macOS 或写入 Ubuntu，格式化 NTFS 系统卷及恢复卷。每 8 MiB 核对一次传输内容。Linux 下的 wimlib 把原始 install.wim、Drivers 目录和设备修复脚本一起搬到 Windows 卷，随后用 ntfscat 回读完整的 install.wim 并比较 SHA-256。这样避免了直接从 Linux 展开 Windows 时丢失扩展属性的问题。
+5. 安装器将基于 WinRE 的部署环境放到共享 ESP。组合引导会校验 WoA 原始镜像摘要，并将 GPU0 的 ACPI 设备状态初值 ZPRD 改为 1，重新计算 DSDT 与固件文件头校验和。安装和更新都使用这一逻辑。
+6. 部署环境的 bind.exe 对照磁盘和分区 GUID、类型、位置与容量，将 ESP、Windows 和恢复分区映射为 S、W、R。仅在 C 和 W 指向同一目标卷时才使用 C 作为 DISM 的系统路径。
+7. DISM 应用 Windows 11 专业版索引 3，离线添加 21 套驱动，逐个确认 INF 已入库。安装器将未经修改的系统恢复镜像放到恢复分区。BCDBoot 生成引导后，安装器核对启动管理器、默认加载器和系统卷对应的 GPT 标识，并设置 BCD 的 System 和 TreatAsSystem。校验通过后清理临时引导文件。
+8. 后续重启继续选择 Windows，直至完成首次设置。T200 菜单默认仍是 macOS，倒计时 5 秒。
+
+## 排查驱动
+
+- 本机实测使用 Windows 11 专业版 ARM64 26300.9457。原 WinPE 创建 DISM 会话时返回 0x80004002。改用同镜像内的 WinRE 后，DISM 返回 0，21 份 INF 都已入库。新部署流程的日志在 `C:\Erhai\drivers.log` 和 `C:\Erhai\drivers.txt`。
+- WoA v3 使用项目自己的签名。实机此前已由用户授权导入两张项目证书，在线安装仍报 0xE0000243。离线日志仍有 0x800B0109，但完成了入库。实测未启用 Windows 测试模式。此流程不会自动导入根证书。未验证全新证书存储下的加载结果。
+- 若已入库的 Wi-Fi、音频或温控仍报代码 28，在管理员命令提示符运行 `C:\Erhai\RepairDevices.cmd`。它仅移除这三类设备中报代码 28 的实例，保留驱动包并扫描全机硬件变化，随后对代码 10 的传感器请求重启，最后列出剩余异常。已有系统可直接使用本分支的 `tools/woa/repair-devices.cmd`，无需重装。
+- 若设备管理器没有 `ACPI\HMRG0830`，已有驱动也无法绑定显卡。新源码的引导修复参考 [WoA 项目第 9 号问题](https://github.com/zlj857857-alt/onepluspad-2pro-woa/issues/9) 中的设备声明，并已在 OPD2413 验证。旧版安装器重新写入 boot_a 时可能覆盖该修复。
+
+## T200 分区
+
+OPD2413，512 GB，16 GB 内存，4096 字节逻辑扇区。第 1 至 14 项边界不变，metadata 位于第 10 项。
+
+| GPT | 名称 | 起始 LBA | 末尾 LBA | 容量 |
+|---|---|---:|---:|---:|
+| 15 | userdata | 3617586 | 56046385 | 200 GiB |
+| 16 | macos_esp | 56047616 | 56440831 | 1.5 GiB |
+| 17 | macos_nvram | 56440832 | 56442879 | 8 MiB |
+| 18 | win_msr | 56442880 | 56446975 | 16 MiB |
+| 19 | windows | 56446976 | 90001407 | 128 GiB |
+| 20 | winre | 90001408 | 90394623 | 1.5 GiB |
+| 21 | macos | 90394624 | 124196858 | 128.945 GiB |
+
+原 1 GiB ESP 无法同时容纳部署版 WinRE、引导文件和安装环境。调整后 ESP 与 WinRE 合计仍为 3 GiB。Windows 单系统保留 16 GiB 最小 userdata，不展示 Android。Android + Windows 及 Android + Ubuntu + Windows 将末尾可分配空间给 Windows。原有四种方案沿用原逻辑，包括原有 Ubuntu 预留方式。新增含 Ubuntu 和 Windows 的方案使用已校验的 Ubuntu v1.0.2 根文件系统及 /boot/erhai 启动文件，尚未验证真机启动及传感器。
+
+## 日常更新
+
+从 v1.0.1、v1.0.2 或 v1.0.3 升级时，先从启动菜单进入「安装与更新」，联网检查新版本并更新安装环境。重新进入新版安装器，含 macOS 的布局可继续选择保留数据的系统更新。仅更新安装环境不会改写 `boot_a` 或补装 Windows 驱动。已经修好显卡和驱动的设备无需重装。只需重新匹配已入库驱动的用户可直接使用上面的修复脚本。
+
+「检查新版本」默认读取 `feei-111/onepluspad-2pro-multiboot` 的 GitHub Releases。安装器、校验清单和 macOS 移植组件使用这个仓库的版本附件。上游只用于开发时同步代码。没有符合条件的新版本时继续使用当前版本。平板会校验安装器摘要、版本和多系统标记，校验失败时保留原有菜单入口。
+
+发布标签使用 `v主版本.次版本.修订号`。发布附件为 `installer.img`、`PREBUILT-SHA256SUMS`、`prebuilt-manifest.json` 以及四个 `erhai-prebuilt-*.tar.zst`。发布前应使用对应版本构建、验证兼容性。当前私有测试包包含本地介质地址和清单。不要直接上传私有目录、Windows 介质和用户配置。
+
+T200 初装时，电脑端介质服务提供与安装器匹配的安装环境和四个预编译包，平板在分区前按内置清单校验。原先的 Apple 系统文件下载方式保持不变。此处的局域网地址只用于指定的本地介质服务。
+
+保留数据更新 macOS 时使用已有系统盘，按上游事务更新系统组件和受管的 EFI 文件。重装 macOS 时保留微软目录、ARM64 默认引导和已有分区。原版电脑安装包仍只用于旧四种布局，不能拿旧的 258.96 GiB 系统盘覆盖 T200。
+
+## 同步上游正式版
+
+[Sync upstream stable](https://github.com/feei-111/onepluspad-2pro-multiboot/actions/workflows/sync-upstream.yml) 每六小时检查一次，也可在 GitHub Actions 中选择 `main` 手动运行。任务按上游最新正式 Release 的标签同步，跳过预发布版和未发布提交。同步源码不会发布新版本或触发平板升级。
+
+- `upstream` 保留上游原始提交。未改动工作流且无冲突时，任务将该提交合入 `main`，同步安装器版本和 SHA-256。
+- 上游改动 `.github/workflows/` 时，任务保留 `upstream` 和 `main`，从 `main` 开一个仅预填安装器版本和 SHA-256 的草稿 PR。按正文核对工作流和标签提交后，用具备工作流写权限的账号快进 `upstream`，再把原始提交合入草稿分支。解决列出的源码冲突、测试并推送后才能合并。无需给定时任务配置个人令牌。
+- 未改动工作流但有合并冲突时，任务从对应的上游提交创建 `sync/upstream-v…` 分支和一个 PR。`main` 保持原样，后续任务等待这个 PR 处理完毕。
+- 人工或 AI 可按 PR 内的命令将 `origin/main` 合入 PR 分支，处理冲突后核对 `tools/woa/package.py` 的版本和摘要。测试通过后用 **Create a merge commit** 合并，保留上游提交历史。仅关闭 PR 会让下次检查重新尝试。
+
+## 维护者从上游基础镜像打包
+
+从 `tools/woa/package.py` 读取 `UPSTREAM_VERSION`，将该版上游的七个发行附件放在工作目录的 `inputs/v<上游版本>/`。例如本 Fork 的 v1.1.0 使用 `inputs/v1.1.0/`。准备好已编译的 ARM64 安装界面和启动组件、WoA UEFI、arm64.sha256 所列 Ubuntu 包、解包后的 squashfs 工具和主机 QEMU 后，从仓库根目录执行以下命令。公开打包不读取本地 Windows 或 Ubuntu 安装介质。
+
+```bash
+python3 -B tools/woa/package.py ../multiboot-work --public
+```
+
+只发布 `../multiboot-work/dist/v<本仓库版本>/` 中的七个文件，版本号由源码根目录的 `VERSION` 给出。四个 macOS 预编译包沿用上游内容，支持 Windows 的启动组件位于安装器内部。Windows 全新安装按本文开头的步骤绑定用户自己的介质。
+
+## 已验证的范围
+
+- v1.1.0 已通过 14 组相关主机测试、公开与绑定镜像校验和两轮模拟 USB 断连重连。T200 真机升级仍待验证。
+- v1.0.3 的提示和重新检测已通过中英文界面测试与两轮模拟 USB 断连重连测试，尚未在平板上实测这一新流程。
+- 原版 WoA 和临时 Stage 0 直达分支均能由内置 ESP 启动只读探测版 WinPE，识别原有双系统 GPT。
+- 电脑测试包含 256/512 GB 的八个布局、四种新布局的模拟安装、T200 的模拟更新和重装、USB 伪终端完整传输以及 128 GiB NTFS 文件读回。
+- OPD2413 真机分步验证了正式菜单进入 Windows、Windows 桌面、macOS 自动登录、21 套驱动入库、触控、蓝牙、Wi-Fi、扬声器和 Adreno 830。修复后的正式 boot_a 已写入并回读，重启后设备管理器未见异常。
+- 本分支整合后的无人值守全新部署尚未从头实测。Android 清盘后的首次启动、系统恢复、跨版本升级、视频硬解和其余三种 Windows 布局仍需实机验证。

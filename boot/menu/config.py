@@ -20,7 +20,7 @@ DEFAULT_MULTI_TIMEOUT = 5
 # 15 s fits inside the 30 s Gunyah watchdog bark (drivers/watchdog/gunyah_wdt.c)
 # even after a 5 s main-menu feed.
 DEFAULT_FALLBACK_TIMEOUT = 15
-SYSTEM_ORDER = ("macos", "linux", "android")
+SYSTEM_ORDER = ("macos", "windows", "linux", "android")
 UTILITY_ACTIONS = (
     ("reset", "Restart", "reset"),
     ("shutdown", "Power off", "shutdown"),
@@ -32,6 +32,13 @@ LAYOUTS = {
     "linux-macos": ("macos", "linux"),
     "android-linux-macos": ("macos", "linux", "android"),
 }
+WINDOWS_LAYOUTS = {
+    "windows": ("windows",),
+    "android-windows": ("windows", "android"),
+    "android-macos-windows": ("macos", "windows", "android"),
+    "android-linux-windows": ("windows", "linux", "android"),
+}
+ALL_LAYOUTS = {**LAYOUTS, **WINDOWS_LAYOUTS}
 EXT4_DRIVER_PATH = "/EFI/UniXNU/Ext4Dxe.efi"
 LINUX_BOOT_DIR = "/boot/erhai"
 # The USB debug channel (SECURITY.md): each argument defaults to 0 and a release BOOT.BIN carries none, so a device has the
@@ -116,6 +123,8 @@ def generate_unixnu_toml(
 
     if timeout is None:
         chosen_timeout = 0 if len(installed) == 1 else DEFAULT_MULTI_TIMEOUT
+        if installed == ("windows",):
+            chosen_timeout = DEFAULT_MULTI_TIMEOUT
     else:
         if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < -1:
             raise ValueError("timeout must be an integer >= -1")
@@ -186,6 +195,8 @@ def generate_unixnu_toml(
                 )
             if linux_spec.args is not None:
                 lines.append(f"args = {_toml_quote(linux_spec.args, 'linux.args')}")
+        elif system == "windows":
+            lines.extend(['id = "windows"', 'title = "Windows 11"', 'type = "action"', 'action = "windows"'])
         elif system == "android":
             lines.append('id = "android"')
             lines.append('title = "Android"')
@@ -355,7 +366,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     gen = sub.add_parser("generate", help="generate unixnu.toml for installed systems or an installer layout")
     group = gen.add_mutually_exclusive_group(required=True)
-    group.add_argument("--layout", choices=tuple(LAYOUTS), help="named installer layout")
+    group.add_argument("--layout", choices=tuple(ALL_LAYOUTS), help="named installer layout")
     group.add_argument("--systems", help="comma-separated list of installed OS IDs (macos,linux,android)")
     gen.add_argument("--default", help="default OS ID")
     gen.add_argument("--timeout", type=int, help="menu timeout in seconds (0 = boot immediately)")
@@ -383,7 +394,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.cmd == "generate":
-        systems = LAYOUTS[args.layout] if args.layout else [s for s in args.systems.split(",") if s.strip()]
+        systems = ALL_LAYOUTS[args.layout] if args.layout else [s for s in args.systems.split(",") if s.strip()]
         text = generate_unixnu_toml(
             systems,
             default=args.default,

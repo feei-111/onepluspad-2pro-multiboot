@@ -337,6 +337,7 @@ def unhook_kernel(kernel):
          'hooked kernel code1 does not branch to stage0_offset')
     need(stage0_off <= pos and uefi_size > 0 and uefi_off + uefi_size <= len(kernel),
          'hooked kernel Stage 0 / UEFI bounds are invalid')
+    woa_extent(kernel, pos, uefi_off + uefi_size)
     shim = bytes(kernel[uefi_off:uefi_off + uefi_size])
     if not have_android:
         need(orig_code1 == 0 and orig_kern_size == 0, 'standalone Stage 0 image has unexpected Android fields')
@@ -372,7 +373,13 @@ def inspect_hooked_boot(data):
     else:
         return None
     unhooked = unhook_kernel(kernel)
-    return dict(have_android=unhooked[0], shim=unhooked[2]) if unhooked else None
+    if not unhooked:
+        return None
+    result = dict(have_android=unhooked[0], shim=unhooked[2])
+    off, size = WOA_META.unpack_from(kernel, kernel.index(STAGE0_META_MAGIC) + 136)
+    if off:
+        result.update(woa_offset=off, woa_bytes=size)
+    return result
 
 
 def inspect_arm64_kernel(kernel, label='kernel'):
@@ -864,13 +871,109 @@ def seal_boot_version(image_path, source_path, avbtool, output_path):
     return Path(output_path)
 
 
-def compose_payload(android, stage0, uefi, board, board_path):
+# v3-drivers-20261226, SHA256SUMS in erhai-uefi-20261223-rootdse-universal.zip.
+WOA_SHA256 = 'b6facf13d97d2748b567a03b02ed9f10708615966fa4e668dac5109f540fc4e8'
+WOA_META = struct.Struct('<II')
+WOA_MARKER = b'ERHAI-WOA-V1'
+
+
+def woa_gpu_present(shim):
+    """The OPD2413 GPU0 _STA in the pinned Erhai DSDT returns ZPRD * 15."""
+    import lzma
+
+    # Erhai 20261223 FD: EFI_FFS_FILE_HEADER followed by an LZMA GUID-defined section (PI vol. 3).
+    ffs = 0xf080
+    section = ffs + 24
+    stream = section + 24
+    end = ffs + int.from_bytes(shim[ffs + 20:ffs + 23], 'little')
+    need(shim[ffs + 17:ffs + 20] == b'\xaa\x0b\x00' and
+         shim[section + 3:section + 20] == bytes.fromhex('0298584eee143959429d6edc7bd79403cf') and
+         section + int.from_bytes(shim[section:section + 3], 'little') == end and
+         end < len(shim) and shim.count(b'\xff', end) == len(shim) - end, 'Unexpected WoA firmware volume')
+    fv = bytearray(lzma.decompress(shim[stream:end], format=lzma.FORMAT_ALONE))
+    table = fv.find(b'DSDT\x1c\x0a\x00\x00\x02\xd5ONEPLSERHAI   ')
+    need(table >= 0, 'Missing Erhai DSDT')
+    limit = table + u32(fv, table + 4)
+    device = fv.find(b'GPU0\x08_HID\rHMRG0830\x00', table, limit)
+    stop = fv.find(b'_STA\x00\xa4\x77ZPRD\x0a\x0f\x00', device, limit)
+    flag = fv.find(b'\x08ZPRD\x00', device, stop)
+    need(limit <= len(fv) and table < device < flag < stop and not sum(fv[table:limit]) % 256,
+         'Unexpected GPU0 declaration or bad ACPI checksum')
+    fv[flag + 5] = 1
+    fv[table + 9] = (fv[table + 9] - 1) % 256
+
+    # Keep the LZMA-Alone dictionary and explicit unpacked length required by the firmware decoder.
+    filters = [dict(id=lzma.FILTER_LZMA1, preset=7, dict_size=u32(shim, stream + 1))]
+    packed = bytearray(lzma.compress(fv, format=lzma.FORMAT_ALONE, filters=filters))
+    struct.pack_into('<Q', packed, 5, len(fv))
+    last = stream + len(packed)
+    need(last <= len(shim) and packed[:13] == shim[stream:stream + 13] and
+         lzma.decompress(packed, format=lzma.FORMAT_ALONE) == fv, 'Invalid WoA firmware compression')
+    out = bytearray(shim[:stream]) + packed + b'\xff' * (len(shim) - last)
+    out[ffs + 20:ffs + 23] = (last - ffs).to_bytes(3, 'little')
+    out[section:section + 3] = (last - section).to_bytes(3, 'little')
+    # The FFS header checksum excludes State and the file checksum byte.
+    out[ffs + 16] = 0
+    out[ffs + 16] = (out[ffs + 17] - sum(out[ffs:ffs + 23])) % 256
+    return bytes(out)
+
+
+def read_woa(data):
+    """The v4 kernel area is gzip(BootShim + FD) followed by one uncompressed device tree."""
+    need(sha256_hex(data) == WOA_SHA256, 'WoA UEFI does not match the pinned OPD2413 release')
+    need(data[:8] == b'ANDROID!' and u32(data, 40) == 4 and u32(data, 20) == V4_HEADER_BYTES,
+         'Expected the Erhai WoA v4 wrapper')
+    size, ram = struct.unpack_from('<II', data, 8)
+    sig = u32(data, V4_HEADER_BYTES - 4)
+    need(PAGE + align(size) + align(ram) + align(sig) == len(data), 'WoA image extent mismatch')
+    stream = zlib.decompressobj(31)
+    shim = stream.decompress(data[PAGE:PAGE + size])
+    tree = stream.unused_data
+    need(stream.eof and len(tree) >= 40 and struct.unpack_from('>II', tree) == (0xd00dfeed, len(tree)),
+         'Invalid WoA appended FDT')
+    need(len(shim) == 128 + (3 << 20) and shim[56:60] == b'ARMd' and
+         struct.unpack_from('<IIQQ', shim) == (0x10000401, 0x1400000f, 0xa7100000, len(shim) - 128) and
+         shim[128+40:128+44] == b'_FVH', 'WoA BootShim or firmware volume changed')
+    return woa_gpu_present(shim), tree
+
+
+def append_woa(kernel, stage0, woa_path, board, ramdisk_len):
+    if not woa_path:
+        return kernel
+    need(WOA_MARKER in stage0, 'Stage 0 lacks the WoA dispatcher')
+    shim, tree = read_woa(read_regular(woa_path, board['boot_bytes']))
+    need(len(tree) <= board['dtb_window'], 'WoA FDT exceeds device tree window')
+    off = align(len(kernel), SHIM_ALIGN)
+    end = off + len(shim) + len(tree)
+    limit = board['initrd_top'] - board['dtb_window'] - align(ramdisk_len)
+    need(board['kernel_load'] + align(end) <= limit and end < board['boot_bytes'], 'WoA exceeds the load window')
+    # Preserve x0 from ABL. The WoA shim also sets x20 to the byte immediately after its FD.
+    out = bytearray(kernel) + bytes(off - len(kernel)) + shim + tree
+    WOA_META.pack_into(out, kernel.index(STAGE0_META_MAGIC) + 136, off, len(shim))
+    struct.pack_into('<Q', out, 16, align(end))
+    return bytes(out)
+
+
+def woa_extent(kernel, pos, uefi_end):
+    off, size = WOA_META.unpack_from(kernel, pos + 136)
+    if not (off or size):
+        return None
+    need(off == align(uefi_end, SHIM_ALIGN) and size == 128 + (3 << 20) and
+         off + size + 40 <= len(kernel) and kernel[off+56:off+60] == b'ARMd' and
+         struct.unpack_from('>II', kernel, off + size) == (0xd00dfeed, len(kernel) - off - size) and
+         struct.unpack_from('<Q', kernel, 16)[0] == align(len(kernel)), 'corrupt WoA payload extent')
+    return off, size
+
+
+def compose_payload(android, stage0, uefi, board, board_path, woa_path=None):
     """The boot image that starts UEFI, a read_uefi_input result: around ANDROID, a read_android_v4 result, or alone."""
     meta_pos = validate_stage0_template(stage0)
     if android:
         kernel = compose_with_android(android['kernel'], stage0, meta_pos, uefi['shim'], board, len(android['ramdisk']))
+        kernel = append_woa(kernel, stage0, woa_path, board, len(android['ramdisk']))
         return write_android_v4(android['header'], kernel, android['ramdisk'])
     kernel = compose_standalone(stage0, meta_pos, uefi['shim'], board)
+    kernel = append_woa(kernel, stage0, woa_path, board, 0)
     if not board['device_tree']:
         need(not uefi['dtb'], f'{board_path}: [boot] names no device_tree, so the image cannot carry one')
         return write_v4_boot(kernel)
@@ -880,25 +983,26 @@ def compose_payload(android, stage0, uefi, board, board_path):
     return write_v2_boot(kernel, b'', dtb, b'', uefi['version'], uefi['addresses'])
 
 
-def is_hooked_with(boot_data, *, stage0_path, uefi_path, board_path=DEFAULT_BOARD, gop_path=None):
+def is_hooked_with(boot_data, *, stage0_path, uefi_path, board_path=DEFAULT_BOARD, gop_path=None, woa_path=None):
     """Whether hook_boot_image with these inputs would write the contents a hooked boot_a already has."""
     board = load_board_config(board_path, gop_path)
     avb = parse_avb_footer(boot_data)
     android = read_android_v4(boot_data) if inspect_hooked_boot(boot_data)['have_android'] else None
     return avb is not None and boot_data[:avb['original_size']] == compose_payload(
         android, read_regular(stage0_path, STAGE0_LIMIT), read_uefi_input(read_regular(uefi_path, board['boot_bytes'])),
-        board, board_path)
+        board, board_path, woa_path)
 
 
 def hook_boot_image(*, android_path=None, no_android=False, stage0_path, uefi_path, output_path,
                     dtb_path=None, board_path=DEFAULT_BOARD, gop_path=None, avbtool_path=DEFAULT_AVBTOOL,
-                    bundle_path=None, manager_path=None, ram=False):
+                    bundle_path=None, manager_path=None, ram=False, woa_path=None):
     need(bool(android_path) != bool(no_android), 'specify exactly one of --android or --no-android')
     need(bool(bundle_path) == bool(manager_path), '--bundle and --boot-manager go together')
     ram = ram or bool(bundle_path)
     need(not (ram and android_path), '--bundle and --ram build a --no-android RAM image')
     board = load_board_config(board_path, gop_path)
     capacity = board['boot_bytes']
+    need(not (ram and woa_path), 'Use a dedicated WoA test image without a Darwin RAM bundle')
 
     stage0 = read_regular(stage0_path, STAGE0_LIMIT)
     uefi = read_uefi_input(read_regular(uefi_path, RAM_IMAGE_BYTES if ram else capacity))
@@ -910,7 +1014,7 @@ def hook_boot_image(*, android_path=None, no_android=False, stage0_path, uefi_pa
         if android['avb'] is not None:
             need(android['avb']['partition_size'] == capacity,
                  f"Android AVB partition_size ({android['avb']['partition_size']}) != board boot_bytes ({capacity})")
-        payload = compose_payload(android, stage0, uefi, board, board_path)
+        payload = compose_payload(android, stage0, uefi, board, board_path, woa_path)
         seal_boot_image(payload, capacity, android['avb'], avbtool_path, output_path)
         return output_path
 
@@ -919,7 +1023,7 @@ def hook_boot_image(*, android_path=None, no_android=False, stage0_path, uefi_pa
     if bundle_path:
         uefi['shim'] = embed_bundle(uefi['shim'], read_regular(bundle_path, RAM_IMAGE_BYTES),
                                     read_regular(manager_path, 16 << 20))
-    payload = compose_payload(None, stage0, uefi, board, board_path)
+    payload = compose_payload(None, stage0, uefi, board, board_path, woa_path)
     if ram:
         need(len(payload) <= RAM_IMAGE_BYTES, f'RAM image ({len(payload)} bytes) exceeds {RAM_IMAGE_BYTES} bytes')
         write_file(payload, output_path)
@@ -933,6 +1037,7 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--android', type=Path, help='Android v4 boot.img to hook (fresh or already hooked)')
     mode.add_argument('--no-android', action='store_true', help='build a standalone Stage 0 + BootShim boot.img')
+    parser.add_argument('--woa', type=Path, help='Pinned OPD2413 WoA UEFI v4 image')
     parser.add_argument('--stage0', type=Path, required=True, help='Stage 0 flat binary (stage0.bin)')
     parser.add_argument('--uefi', type=Path, required=True, help='BootShim + UEFI image (v2/v4 or raw arm64 Image)')
     parser.add_argument('--dtb', type=Path, help='ABL DTB for --no-android when --uefi is a raw BootShim')
@@ -950,6 +1055,7 @@ def main(argv=None):
             android_path=args.android,
             no_android=args.no_android,
             stage0_path=args.stage0,
+            woa_path=args.woa,
             uefi_path=args.uefi,
             output_path=args.output,
             dtb_path=args.dtb,

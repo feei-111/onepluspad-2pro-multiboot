@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Run from main. Never run the incoming tree's build or test scripts with the write token.
+set -euo pipefail
+source_repo=yzddmr6/onepluspad-2pro-macos
+pending=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main" |
+    jq -r --arg repo "$GITHUB_REPOSITORY" '.[] | select(.head.repo.full_name == $repo and
+        (.head.ref | startswith("sync/upstream-"))) | .html_url')
+if [[ -n "$pending" ]]; then
+    echo "Waiting for $pending" | tee -a "$GITHUB_STEP_SUMMARY"
+    exit 0
+fi
+
+release=$(gh api "repos/$source_repo/releases/latest")
+tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<< "$release")
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+git fetch --no-tags "https://github.com/$source_repo.git" "refs/tags/$tag"
+commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+if git merge-base --is-ancestor "$commit" HEAD; then
+    echo "$tag ($commit) already merged." | tee -a "$GITHUB_STEP_SUMMARY"
+    exit 0
+fi
+
+version=${tag#v}
+[[ "$(git show "$commit:VERSION")" == "$version" ]]
+digest=$(jq -er '.assets[] | select(.name == "installer.img" and .state == "uploaded") | .digest' <<< "$release")
+[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+sha=${digest#sha256:}
+# The job can push source, but only a maintainer can introduce workflow changes.
+workflows=$(git diff --no-renames --name-only "HEAD...$commit" -- .github/workflows)
+git config user.name 'github-actions[bot]'
+git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+pin_installer() {
+    pins=tools/woa/package.py
+    grep -qxE "UPSTREAM_VERSION = '[0-9.]+'" "$pins"
+    grep -qxE "UPSTREAM = '[a-f0-9]{64}'" "$pins"
+    sed -i -e "s/^UPSTREAM_VERSION = .*/UPSTREAM_VERSION = '$version'/" \
+           -e "s/^UPSTREAM = .*/UPSTREAM = '$sha'/" "$pins"
+    git add -- "$pins"
+    git diff --cached --check
+}
+
+if [[ -z "$workflows" ]]; then
+    git push origin "$commit:refs/heads/upstream"
+fi
+conflicts=
+if ! git merge --no-ff --no-commit "$commit"; then
+    conflicts=$(git diff --name-only --diff-filter=U)
+    [[ -n "$conflicts" ]] || exit 1
+fi
+if [[ -z "$workflows$conflicts" ]]; then
+    pin_installer
+    git commit -m "sync: merge upstream stable $tag" -m "Use $source_repo@$commit and its matching installer."
+    git push origin HEAD:refs/heads/main
+    echo "Merged $tag ($commit) into main." | tee -a "$GITHUB_STEP_SUMMARY"
+    exit 0
+fi
+git merge --abort
+
+branch="sync/upstream-$tag"
+draft=()
+if [[ -n "$workflows" ]]; then
+    draft=(--draft)
+    # Keep edits on a retained branch if the previous PR was closed without merging.
+    if ! git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+        pin_installer
+        git commit -m "sync: prepare installer pins for upstream $tag" -m "Review $source_repo@$commit before merging its workflows."
+        git push origin "HEAD:refs/heads/$branch"
+    fi
+else
+    git push origin "$commit:refs/heads/$branch"
+fi
+{
+    echo "上游正式版 $source_repo@$commit 需要人工或 AI 处理。自动同步已暂停。"
+    echo
+    if [[ -n "$conflicts" ]]; then
+        printf '冲突文件\n\n```text\n%s\n```\n\n' "$conflicts"
+    fi
+    if [[ -n "$workflows" ]]; then
+        printf '待审核的工作流\n\n```text\n%s\n```\n\n' "$workflows"
+        echo "草稿只预填安装器版本和摘要。请先审核工作流，再用有工作流写权限的账号更新原版镜像并合入源码。"
+        printf '\n```bash\ngit fetch origin\ngit switch %s\n' "$branch"
+        echo "git fetch --no-tags https://github.com/$source_repo.git refs/tags/$tag"
+        printf 'test "$(git rev-parse FETCH_HEAD^{commit})" = %s && git diff origin/main...%s -- .github/workflows\n```\n\n' "$commit" "$commit"
+        printf '审核通过后执行\n\n```bash\ngit push origin %s:refs/heads/upstream\ngit merge origin/main\ngit merge --no-ff %s\n```\n\n' "$commit" "$commit"
+        echo "解决冲突并确认原始提交已合入后再结束草稿状态。不可单独合并版本和摘要。"
+    else
+        printf '在本 PR 的分支处理冲突，保留 upstream 镜像。\n\n```bash\ngit fetch origin\ngit switch %s\ngit merge origin/main\n```\n\n' "$branch"
+    fi
+    echo "处理冲突后，核对 tools/woa/package.py 的 UPSTREAM_VERSION 为 $version，UPSTREAM 为 $sha。"
+    echo "运行安装器测试，提交并推送本分支。合并 PR 时选择 Create a merge commit，保留上游提交历史。"
+} > "$RUNNER_TEMP/conflicts.md"
+url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" "${draft[@]}" \
+    --title "sync: review upstream $tag" --body-file "$RUNNER_TEMP/conflicts.md")
+echo "Waiting for $url" | tee -a "$GITHUB_STEP_SUMMARY"
+cat "$RUNNER_TEMP/conflicts.md" >> "$GITHUB_STEP_SUMMARY"

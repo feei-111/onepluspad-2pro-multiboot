@@ -65,7 +65,7 @@ If `fastboot devices` prints nothing, or the tablet is in fastboot but the compu
 
 ### Starting the installer
 
-Download the asset `installer.img` of this repository's [latest Release](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/latest). With the tablet in fastboot and connected, run:
+Download the asset `installer.img` of this repository's [v1.1.0 prerelease](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.1.0). With the tablet in fastboot and connected, run:
 
 ```sh
 fastboot -s SERIAL boot installer.img
@@ -266,7 +266,7 @@ For network and battery reasons, fix the cause and tap "Try again". For `macos_e
 
 ### Opening an issue
 
-Open an issue on [GitHub Issues](https://github.com/yzddmr6/onepluspad-2pro-macos/issues) with the error screen's "Stopped at" and reason (a photo of the screen is easiest), and attach the log `EFI/erhai-installer/install.log`. It is on the `macos_esp` partition and is updated as each step starts, fails and finishes. On layouts with Ubuntu, read it from Ubuntu:
+Open an issue on [GitHub Issues](https://github.com/feei-111/onepluspad-2pro-multiboot/issues) with the error screen's "Stopped at" and reason (a photo of the screen is easiest), and attach the log `EFI/erhai-installer/install.log`. It is on the `macos_esp` partition and is updated as each step starts, fails and finishes. On layouts with Ubuntu, read it from Ubuntu:
 
 ```sh
 sudo mount -o ro /dev/disk/by-partlabel/macos_esp /mnt

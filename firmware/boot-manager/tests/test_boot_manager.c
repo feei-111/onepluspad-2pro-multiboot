@@ -669,7 +669,14 @@ static void test_installed_os_inventory_and_filtering(void)
     /* All three present. */
     p.have_android = 1;
     p.has_macos_bin = 1;
+    assert(boot_compute_installed_os(&p) == (STAGE0_OS_ANDROID | STAGE0_OS_LINUX | STAGE0_OS_MACOS));
+    p.have_windows = p.has_windows_loader = 1;
+    assert(!boot_entry_is_installed("windows", boot_compute_installed_os(&p)));
+    p.has_windows_bcd = 1;
     assert(boot_compute_installed_os(&p) == STAGE0_OS_ALL_MASK);
+    assert(boot_entry_is_installed("windows", boot_compute_installed_os(&p)));
+    p.have_windows = 0;
+    assert(!boot_entry_is_installed("windows", boot_compute_installed_os(&p)));
 
     /* 2. Menu filtering and default index adjustment. */
     const char *triple_ids[] = { "macos", "linux", "android", "reset", "shutdown", "fastboot" };

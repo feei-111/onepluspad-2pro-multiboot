@@ -469,7 +469,7 @@ def bind(path, anchor):
 
 
 def _layouts():
-    return runpy.run_path(str(REPO / 'boot/menu/config.py'))['LAYOUTS']
+    return runpy.run_path(str(REPO / 'boot/menu/config.py'))['ALL_LAYOUTS']
 
 
 def desktop_dir(output):
@@ -488,7 +488,7 @@ def boot_a(output, boot, out):
 def esp_tree(esp, layout_name, output, payload, version, scan, product):
     """The files the ESP holds (tools/installer-pack esp.fat), and SCAN {name: path} under EFI/DARWIN/scan."""
     menu = runpy.run_path(str(REPO / 'boot/menu/config.py'))
-    systems = menu['LAYOUTS'][layout_name]
+    systems = menu['ALL_LAYOUTS'][layout_name]
     for directory in ('EFI/DARWIN', 'EFI/UniXNU', SCAN):
         (esp / directory).mkdir(parents=True, exist_ok=True)
     shutil.copyfile(payload, esp / 'EFI/DARWIN/BOOT.BIN')

@@ -1,4 +1,12 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
+# 一加平板 2 Pro 多系统 · T200 预发布版
+
+**[Windows 部署说明](docs/WINDOWS.md) · [v1.1.0 预发布附件](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.1.0)**
+
+基于 yzddmr6 的 macOS 移植，为 OPD2413 增加 Windows、Android + Windows、Android + macOS + Windows 和 Android + Ubuntu + Windows 四种布局。Windows 初装需在电脑绑定自备 ARM64 镜像并用 USB 直连。全新安装会清空现有用户数据。T200 已在真机分步验证 Windows 桌面、Adreno 830、触控、Wi-Fi、蓝牙和外放。全新安装请用 v1.1.0 源码重新生成并绑定介质。
+
+以下是上游 macOS 项目说明。涉及 Windows 的操作请以本分支的部署说明为准。
+
 <div align="center">
 
 # 一加平板 2 Pro 运行原生 macOS
@@ -9,7 +17,7 @@
 
 不是虚拟机、远程桌面或模拟器：macOS 的内核直接运行在平板的硬件上。
 
-[![release](https://img.shields.io/github/v/release/yzddmr6/onepluspad-2pro-macos?include_prereleases&label=release&color=orange)](https://github.com/yzddmr6/onepluspad-2pro-macos/releases) ![macOS](https://img.shields.io/badge/macOS-27.3.1-lightgrey) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSES/)
+[![release](https://img.shields.io/github/v/release/feei-111/onepluspad-2pro-multiboot?include_prereleases&label=release&color=orange)](https://github.com/feei-111/onepluspad-2pro-multiboot/releases) ![macOS](https://img.shields.io/badge/macOS-27.3.1-lightgrey) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSES/)
 
 [亮点](#亮点) · [界面](#界面) · [技术规格](#技术规格) · [支持状态](#支持状态) · [安装](#安装) · [文章](#文章) · [常见问题](#常见问题) · [工作原理](#工作原理) · [赞助](#赞助) · [更新记录](CHANGELOG.md) · [English](README.en.md)
 
@@ -151,7 +159,7 @@
 - 一台装有 Google [Platform-Tools](https://developer.android.com/tools/releases/platform-tools)（`fastboot`）的电脑，Windows、macOS 或 Linux 均可，无需 Linux 主机；一根 USB-C 数据线
 - 可以上网的 Wi‑Fi：平板从 Apple 服务器下载约 13 GiB 系统文件
 - 充电器；电量低于 30% 且未接充电器时不能开始，完整要求见[准备](docs/INSTALL.md#准备)
-- 本仓库[最新 Release](https://github.com/yzddmr6/onepluspad-2pro-macos/releases/latest) 的附件 `installer.img`
+- 本仓库[v1.1.0 预发布版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.1.0) 的附件 `installer.img`
 
 > 安装将**清除平板上的全部数据**（Android、Linux、macOS），请提前备份。[在平板上更新](docs/INSTALL.md#升级)保留 macOS 上的文件和设置。
 
@@ -179,11 +187,7 @@
 
 ### 让 AI 助手引导安装或升级
 
-如果你习惯使用 AI 编程助手，可以直接把下面这行发给它（详情见 [AI Agent 安装、升级与恢复契约](docs/AGENT-INSTALL.md)）：
-
-```text
-请先完整阅读 https://raw.githubusercontent.com/yzddmr6/onepluspad-2pro-macos/main/docs/AGENT-INSTALL.md，逐项向我确认机型容量（256/512 GB、8/12/16 GB）、安装还是无损升级、目标系统布局与自定义分区大小，确认后再帮我在当前主机构建并刷入一加平板 2 Pro 原生 macOS。
-```
+请让助手先阅读本版本的[多系统部署说明](docs/WINDOWS.md)和[平板安装说明](docs/INSTALL.md)，配套使用 v1.1.0 源码与附件。如果布局不含 Windows，且需要原项目的电脑端 macOS 构建流程，请使用[上游指南和相同标签的配套文件](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.1.0/docs/AGENT-INSTALL.md)。
 
 ## 文章
 

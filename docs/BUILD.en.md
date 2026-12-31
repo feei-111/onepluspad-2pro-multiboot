@@ -3,6 +3,8 @@
 
 [中文](BUILD.md)
 
+> **T200 v1.1.0** supports the [tablet installer](INSTALL.en.md) and [binding Windows media](WINDOWS.md). The fork's release archives fail the source compatibility check for the desktop `tools/build bundle --prebuilt auto` workflow below. For that workflow on a layout without Windows, use the [upstream v1.1.0 guide](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.1.0/docs/BUILD.en.md) with its matching source and assets. Keep Windows layouts on the multiboot fork.
+
 This page is for developers: the computer route (building a bundle on a computer, installing, upgrading and recovering from it over USB), what a build needs and takes as input, the build targets and what they produce. To install on a tablet, installing on the tablet itself as in [Installation, upgrades and recovery](INSTALL.en.md) is all you need. Why the parts are designed the way they are is in [Architecture](ARCHITECTURE.en.md).
 
 `tools/build` runs only on x86_64 Linux, from the source directory. `--inputs` and `--output` must both be outside the source directory: build products contain Apple and stock files that must not enter the repository.
@@ -56,18 +58,18 @@ sudo udevadm control --reload
 ```sh
 mkdir -p ~/erhai-macos
 cd ~/erhai-macos
-git clone --branch main https://github.com/yzddmr6/onepluspad-2pro-macos.git
-cd onepluspad-2pro-macos
+git clone --branch v1.1.0 https://github.com/feei-111/onepluspad-2pro-multiboot.git
+cd onepluspad-2pro-multiboot
 cat VERSION
 ```
 
-The `main` branch changes only at a release and holds the latest [Release](https://github.com/yzddmr6/onepluspad-2pro-macos/releases); `cat VERSION` must print the version at the top of the Releases page. `dev` is work in progress: it does not match the Release's prebuilt archives and cannot be used to install. The source archive attached to a Release works as well.
+Use the **v1.1.0** tag for this preview. The multiboot branch is `main`. See [Windows deployment](WINDOWS.md) for private media preparation.
 
 Run every command below in the source directory. The examples on this page keep the download cache, the build output and the installation backups under `~/erhai-macos`, outside the source directory:
 
 | Directory | Purpose |
 | --- | --- |
-| `~/erhai-macos/onepluspad-2pro-macos` | Source |
+| `~/erhai-macos/onepluspad-2pro-multiboot` | Source |
 | `~/erhai-macos/inputs` | `--inputs`: download and product caches, reused by later builds |
 | `~/erhai-macos/build` | `--output`: build output; the bundle is its `bundle-<layout>` |
 | `~/erhai-macos/install-1` | `--work`: backups of the first installation, kept for good; every later installation uses a new directory |
@@ -108,7 +110,7 @@ tools/build bundle --prebuilt auto --layout macos \
 | `--model` | The tablet model: `opd2413` (default, OnePlus Pad 2 Pro), `opd2409` (OPPO Pad 4 Pro), `opd2415` (OnePlus Pad 3). The stock partition tables give `super` a different size on each, and so the macOS partition, and the OnePlus Pad 3 has Wi‑Fi board data of its own: a bundle serves only the model it was built for |
 | `--disk-gib 256` | **Required on the 256 GB model.** Without it the bundle is built for 512 GB, and the installer refuses it. Not every 256 GB tablet has the same number of sectors: [read it](#capacity-and-partitions) before building |
 | `--android-gib N`, `--linux-gib N` | Optional sizes in GiB for Android's `userdata` (at least 16) and for Linux in total (more than 60, of which the system takes a fixed 60; at least 68 is recommended for a fresh installation). If you use them, pass the same values to the installer |
-| `--inputs` | May be a new, empty directory. Downloaded prebuilt archives go to its `prebuilt/v<version>/`, cached build products to `products/` |
+| `--inputs` | May be a new, empty directory. Downloaded prebuilt archives go to its `prebuilt/feei-111/onepluspad-2pro-multiboot/v<version>/`, cached build products to `products/` |
 | `--output` | Must be outside the source directory. Keep it on the same file system as `--inputs`; otherwise the cache keeps a second copy of the system disk in `--inputs` |
 | `--recipe` | Optional; sets the account, language and region (the region sets the Wi‑Fi country); see “Language and region” above |
 
@@ -235,7 +237,7 @@ The recipe and the build output contain the password and other account data; kee
 
 Values of `--prebuilt`:
 
-- `auto`: downloads from `https://github.com/yzddmr6/onepluspad-2pro-macos/releases/download/v<VERSION>/`, where `<VERSION>` is the content of `VERSION` at the source root. The environment variable `ERHAI_PREBUILT_URL` replaces this address (with a mirror, for example); the file names stay the same;
+- `auto`: downloads from `https://github.com/feei-111/onepluspad-2pro-multiboot/releases/download/v<VERSION>/`, where `<VERSION>` is the content of `VERSION` at the source root. The environment variable `ERHAI_PREBUILT_URL` replaces this address (with a mirror, for example); the file names stay the same;
 - a URL: downloads the same files from that address;
 - a local directory: uses the files in it.
 
@@ -251,7 +253,7 @@ The prebuilt archives are seven files, all attached to the Release:
 | `installer.img` | The installation environment, an asset of its own: installing on the tablet starts it with `fastboot boot`, and the computer route starts the tablet with it too. It embeds the SHA-256 list of the four archives and the manifest above |
 | `PREBUILT-SHA256SUMS` | The SHA-256 of the six files above |
 
-If GitHub is slow, download these seven files into a directory by hand and use `--prebuilt /path/to/dir`. Files downloaded by `auto` or a URL are cached in `prebuilt/v<version>/` under `--inputs` and are not downloaded again.
+If GitHub is slow, download these seven files into a directory by hand and use `--prebuilt /path/to/dir`. Files downloaded by `auto` or a URL are cached in `prebuilt/feei-111/onepluspad-2pro-multiboot/v<version>/` under `--inputs` and are not downloaded again.
 
 Checks before use:
 

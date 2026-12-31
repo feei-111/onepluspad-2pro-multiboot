@@ -2,7 +2,7 @@
 /*
  * Stage 0 pre-OS boot selector, PMIC SDAM2 cross-reset request, and DRAM handoff:
  *   - PMIC SDAM2 (`[boot.stage0] sdam_ppid`, `sdam_offset`, 2 bytes in 0x40..0x7f):
- *       one-shot request [target, ~target] (target 1..5; 0,0 = none; cleared by
+ *       one-shot request [target, ~target] (target 1..6; 0,0 = none; cleared by
  *       Stage 0 before entering Android or UEFI). An unpaired value is no request,
  *       so a lost or damaged pair only boots the default entry. The boot guard
  *       counters live in the macos_nvram partition (boot/guard/boot_guard.h).
@@ -39,12 +39,13 @@ enum stage0_id {
 	STAGE0_ID_MACOS    = 2u, /* boot macOS via UEFI */
 	STAGE0_ID_LINUX    = 3u, /* boot Linux via UEFI */
 	STAGE0_ID_MENU     = 4u, /* show the UEFI boot menu */
-	STAGE0_ID_FASTBOOT = 5u  /* enter ABL fastboot via UEFI */
+	STAGE0_ID_FASTBOOT = 5u, /* enter ABL fastboot via UEFI */
+	STAGE0_ID_WINDOWS  = 6u
 };
 
 static inline int stage0_id_is_request_target(unsigned id)
 {
-	return id >= STAGE0_ID_ANDROID && id <= STAGE0_ID_FASTBOOT;
+	return id >= STAGE0_ID_ANDROID && id <= STAGE0_ID_WINDOWS;
 }
 
 /* ---- Installed-OS bitmap (bit STAGE0_ID_*, u32 LE in ADT, u32 BE in FDT) ---- */
@@ -53,11 +54,12 @@ static inline int stage0_id_is_request_target(unsigned id)
 #define STAGE0_OS_ANDROID      STAGE0_OS_BIT(STAGE0_ID_ANDROID)
 #define STAGE0_OS_MACOS        STAGE0_OS_BIT(STAGE0_ID_MACOS)
 #define STAGE0_OS_LINUX        STAGE0_OS_BIT(STAGE0_ID_LINUX)
-#define STAGE0_OS_ALL_MASK     (STAGE0_OS_ANDROID | STAGE0_OS_MACOS | STAGE0_OS_LINUX)
+#define STAGE0_OS_WINDOWS      STAGE0_OS_BIT(STAGE0_ID_WINDOWS)
+#define STAGE0_OS_ALL_MASK     (STAGE0_OS_ANDROID | STAGE0_OS_MACOS | STAGE0_OS_LINUX | STAGE0_OS_WINDOWS)
 
 static inline int stage0_id_is_os(unsigned id)
 {
-	return id == STAGE0_ID_ANDROID || id == STAGE0_ID_MACOS || id == STAGE0_ID_LINUX;
+	return id == STAGE0_ID_ANDROID || id == STAGE0_ID_MACOS || id == STAGE0_ID_LINUX || id == STAGE0_ID_WINDOWS;
 }
 
 static inline int stage0_os_installed(stage0_u32 mask, unsigned id)
@@ -145,7 +147,8 @@ static inline const char *stage0_boot_stage_name(stage0_u8 val)
 #define STAGE0_HF_REQ_CLEAR_ERR 0x02u /* clearing one-shot failed; fell back to default */
 #define STAGE0_HF_FORCE_MENU    0x04u /* UEFI must display the boot menu */
 #define STAGE0_HF_HAVE_ANDROID  0x08u /* boot_a carries an Android kernel */
-#define STAGE0_HF_ALL_MASK      0x0Fu
+#define STAGE0_HF_HAVE_WINDOWS  0x10u
+#define STAGE0_HF_ALL_MASK      0x1Fu
 
 /*
  * Same-boot Stage 0 -> UEFI handoff record (+0x40 in DRAM mailbox_base, 16
@@ -155,7 +158,7 @@ struct stage0_record {
 	stage0_u64 magic;          /*  0: STAGE0_HANDOFF_MAGIC (written last) */
 	stage0_u32 version;        /*  8: STAGE0_RECORD_VERSION */
 	stage0_u32 flags;          /* 12: STAGE0_HF_* */
-	stage0_u32 request_target; /* 16: request target read by Stage 0 (0 or 1..5) */
+	stage0_u32 request_target; /* 16: request target read by Stage 0 (0 or 1..6) */
 	stage0_u32 target;         /* 20: enum stage0_id (0..5) */
 	stage0_u32 keys;           /* 24: debounced STAGE0_KEY_* bitmask */
 	stage0_u32 boot_mode;      /* 28: STAGE0_MODE_* */
@@ -410,7 +413,7 @@ static inline int stage0_record_valid(const struct stage0_record *r, stage0_u64 
 			return 0;
 	if ((r->flags & ~STAGE0_HF_ALL_MASK) != 0u)
 		return 0;
-	if (r->request_target > STAGE0_ID_FASTBOOT || r->target > STAGE0_ID_FASTBOOT)
+	if (r->request_target > STAGE0_ID_WINDOWS || r->target > STAGE0_ID_WINDOWS)
 		return 0;
 	if (r->boot_mode > STAGE0_MODE_INVALID)
 		return 0;
@@ -484,7 +487,8 @@ static inline int stage0_handoff_consume(volatile void *mailbox_base, struct sta
 
 enum stage0_dest {
 	STAGE0_DEST_ANDROID = 0, /* hand off ABL state to embedded Android kernel */
-	STAGE0_DEST_UEFI    = 1  /* jump to BootShim + board UEFI */
+	STAGE0_DEST_UEFI    = 1, /* jump to BootShim + board UEFI */
+	STAGE0_DEST_WINDOWS = 2
 };
 
 struct stage0_in {
@@ -492,7 +496,7 @@ struct stage0_in {
 	int      have_android;   /* 1 when boot_a carries an Android kernel */
 	int      have_uefi;      /* 1 when boot_a carries BootShim + UEFI */
 	unsigned boot_mode;      /* STAGE0_MODE_* from /chosen/bootargs */
-	unsigned request_target; /* validated target from SDAM2 (1..5), or STAGE0_ID_NONE */
+	unsigned request_target; /* validated target from SDAM2 (1..6), or STAGE0_ID_NONE */
 	unsigned keys;           /* debounced STAGE0_KEY_* bitmask */
 };
 
@@ -508,7 +512,7 @@ struct stage0_out {
  * Decision order:
  *   1. Off-mode charging or recovery (or unreadable FDT): hand off to Android
  *      when Android is present; without Android, proceed normally to UEFI.
- *   2. Valid one-shot request in SDAM2 (target in 1..5): clear request and read
+ *   2. Valid one-shot request in SDAM2 (target in 1..6): clear request and read
  *      back before jumping to target; if clear/read-back fails, go to default
  *      (UEFI). Invalid records are ignored and never cleared.
  *   3. Volume key held: enter UEFI and tell it to force-display the menu.
@@ -649,10 +653,22 @@ struct stage0_meta {
 	stage0_u8  gpio_vol_up_bit;    /* 130: active-low vol-up bit in GPIO INT_RT_STS */
 	stage0_u8  gpio_vol_down_bit;  /* 131: active-low vol-down bit in GPIO INT_RT_STS */
 	stage0_u8  sdam_stage_offset;  /* 132: PMIC SDAM2 2-byte boot-stage marker offset (0 = disabled) */
-	stage0_u8  reserved0[11];      /* 133: 0 */
+	stage0_u8  reserved0[3];       /* 133: 0 */
+	stage0_u32 woa_offset;         /* 136: aligned Image-relative offset, zero if absent */
+	stage0_u32 woa_bytes;          /* 140: shim and firmware */
 	char       charger_args[STAGE0_BOOTARG_CAP];  /* 144: space-separated charger tokens */
 	char       recovery_args[STAGE0_BOOTARG_CAP]; /* 208: space-separated recovery tokens */
 };
+
+/* Only a verified, consumed one-shot may leave the normal boot chain. */
+static inline int stage0_windows_requested(const struct stage0_in *in, const struct stage0_out *out,
+                                           stage0_u32 flags)
+{
+	return out->dest == STAGE0_DEST_UEFI && out->target == STAGE0_ID_WINDOWS &&
+	       in->can_run && in->boot_mode == STAGE0_MODE_NORMAL && !(in->keys & STAGE0_KEY_VOL_MASK) &&
+	       (flags & (STAGE0_HF_REQ_CLEARED | STAGE0_HF_HAVE_WINDOWS)) ==
+	       (STAGE0_HF_REQ_CLEARED | STAGE0_HF_HAVE_WINDOWS);
+}
 
 typedef char stage0_meta_size_check[(sizeof(struct stage0_meta) == STAGE0_META_BYTES) ? 1 : -1];
 

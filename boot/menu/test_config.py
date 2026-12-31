@@ -135,7 +135,10 @@ class MenuConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate(())
         with self.assertRaises(ValueError):
-            generate(("windows",))
+            generate(("unknown",))
+        windows = parse_unixnu_toml(generate(("windows",)))
+        self.assertEqual(windows["systems"], ("windows",))
+        self.assertEqual(windows["timeout"], DEFAULT_MULTI_TIMEOUT)
         with self.assertRaises(ValueError):
             generate(("macos", "macos"))
         with self.assertRaises(ValueError):
