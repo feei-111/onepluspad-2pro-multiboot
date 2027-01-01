@@ -184,6 +184,79 @@ class Online(unittest.TestCase):
             list(source.blocks(stream, 1 << 20, lambda _: False))
         self.assertLess(stream.tell(), 1 << 20)
 
+    def test_reinstall_fits_777_mib_and_reuses_identical_files(self):
+        from tablet import TabletInstaller
+        app = object.__new__(TabletInstaller)
+        app.table = planned()
+        job = deploy.job_for(app, 'reinstall-windows', dict(sha=source.STANDARD_SHA))
+        image = self.root / 'image'
+        # Compressed ARM64 boot.wim from the online installer that reported 786 MiB required.
+        with image.open('wb') as stream:
+            stream.truncate(795626495)
+        efi = bytearray(source.ISO['efi']['size'])
+        sizes = {key: source.ISO[key]['size'] for key in ('loader', 'sdi')}
+        files = source.ISO['efi']['files']
+        wanted = {}
+        for key, (offset, size) in files.items():
+            if not key.endswith('/bcd'):
+                wanted['EFI/Microsoft/Boot/' + key.split('/', 3)[3]] = efi[offset:offset+size]
+        root = self.root / 'esp'
+        app.put_bytes(root, deploy.JOB, json.dumps(dict(job, staging_volume='old')).encode())
+        app.put_bytes(root, deploy.BCD, b'Windows')
+        app.put_bytes(root, 'EFI/DARWIN/BOOT.BIN', b'macOS')
+        for rel, data in wanted.items():
+            app.put_bytes(root, rel, data)
+        # Boot Manager can replace both loaders, and the previous setup removes the SDI.
+        loaders = ('EFI/Microsoft/Boot/bootmgfw.efi', 'EFI/Boot/bootaa64.efi')
+        for rel in loaders:
+            app.put_bytes(root, rel, b'x'*sizes['loader'])
+        damaged = 'EFI/Microsoft/Boot/fonts/chs_boot.ttf'
+        (root / damaged).write_bytes(b'!'*len(wanted[damaged]))
+        disk = mock.Mock(f_frsize=4096, f_bavail=777*256)
+        with mock.patch('os.statvfs', return_value=disk), mock.patch.object(app, 'put') as put, \
+                mock.patch.object(app, 'put_bytes', wraps=app.put_bytes) as write:
+            deploy.publish(app, root, image, job, bytes(sizes['loader']), efi, bytes(sizes['sdi']))
+        put.assert_called_once_with(root, deploy.WIM, image)
+        self.assertEqual([call.args[1] for call in write.call_args_list],
+                         [deploy.JOB, 'boot/boot.sdi', loaders[1], loaders[0], damaged, woa.TICKET, deploy.BCD])
+        self.assertEqual((root / damaged).read_bytes(), wanted[damaged])
+        self.assertEqual((root / 'EFI/DARWIN/BOOT.BIN').read_bytes(), b'macOS')
+
+    def test_failed_space_check_preserves_job_and_wim_scratch(self):
+        from tablet import TabletInstaller
+        app = object.__new__(TabletInstaller)
+        app.table = planned()
+        job = deploy.job_for(app, 'reinstall-windows', dict(sha=source.STANDARD_SHA))
+        record = json.dumps(dict(job, staging_volume='old')).encode()
+        app.put_bytes(self.root, deploy.JOB, record)
+        app.put_bytes(self.root, deploy.WIM, b'old')
+        app.put_bytes(self.root, deploy.WIM + '.NEW', b'partial')
+        app.put_bytes(self.root, deploy.BCD, b'Windows')
+        image = self.root / 'new.wim'
+        image.write_bytes(bytes(1 << 20))
+        disk = mock.Mock(f_frsize=4096, f_bavail=1)
+        with mock.patch('os.statvfs', return_value=disk), self.assertRaisesRegex(ValueError, 'macos_esp'):
+            deploy.publish(app, self.root, image, job, b'loader', b'winre', b'sdi')
+        self.assertEqual((self.root / deploy.JOB).read_bytes(), record)
+        self.assertEqual((self.root / deploy.WIM).read_bytes(), b'old')
+        self.assertEqual((self.root / (deploy.WIM + '.NEW')).read_bytes(), b'partial')
+        self.assertEqual((self.root / deploy.BCD).read_bytes(), b'Windows')
+        self.assertFalse((self.root / woa.TICKET).exists())
+
+    def test_esp_peak_includes_temporary_file_before_replacing_then_releasing_clusters(self):
+        # An early replacement still needs its full temporary file, even if a later file shrinks.
+        cluster = 4096
+        (self.root / 'large').write_bytes(bytes(5*cluster))
+        (self.root / 'small').write_bytes(bytes(1))
+        with mock.patch('os.statvfs', return_value=mock.Mock(f_frsize=cluster)):
+            peak = deploy.esp_peak(self.root, {'large': bytes(4*cluster+1), 'small': bytes(2*cluster)}, [])
+            self.assertEqual(peak, 6*cluster)  # 5 temporary clusters plus room for directory entries
+            peak = deploy.esp_peak(self.root, {'large': b'x', 'small': bytes(6*cluster)}, [])
+            self.assertEqual(peak, 3*cluster)  # 4 released before the second replacement
+            peak = deploy.esp_peak(self.root, {'large': bytes(6*cluster), 'new/file': bytes(2*cluster)},
+                                   [self.root / 'large'])
+            self.assertEqual(peak, 5*cluster)  # 5 reclaimed once, 8 written, 2 directories
+
     def test_driver_boot_preserves_original_store_and_blocks_a_conflicting_job(self):
         def put(root, rel, data):
             dest = root / rel

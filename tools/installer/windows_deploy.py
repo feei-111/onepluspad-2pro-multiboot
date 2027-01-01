@@ -127,6 +127,30 @@ def format_windows(app, devices, job):
     return False
 
 
+def esp_peak(root, writes, discard):
+    """Additional bytes needed by TabletInstaller._stage_put on this FAT volume."""
+    cluster = os.statvfs(root).f_frsize
+
+    def allocated(size):
+        return -(-size // cluster) * cluster
+
+    # Only the matching job's temporary WIM files will be unlinked before writing.
+    delta = -sum(allocated(path.stat().st_size) for path in discard)
+    peak = 0
+    directories = set()
+    for rel, data in writes.items():
+        path = root / rel
+        length = data.stat().st_size if isinstance(data, Path) else len(data)
+        delta += allocated(length)
+        # .NEW coexists with the previous file until the readback and atomic rename.
+        peak = max(peak, delta)
+        if path not in discard and path.is_file():
+            delta -= allocated(path.stat().st_size)
+        directories.update(parent for parent in path.parents if parent.is_relative_to(root))
+    # One cluster per directory for creation or growth while staging these short paths.
+    return peak + len(directories) * cluster
+
+
 def publish(app, root, image, job, loader, efi, sdi):
     """Commit the WinRE boot choice last. Driver-only jobs leave the original loader and restore its store."""
     driver = job['mode'] in source.DRIVERS
@@ -148,18 +172,24 @@ def publish(app, root, image, job, loader, efi, sdi):
         for rel, (at, length) in files.items():
             if rel != 'efi/microsoft/boot/bcd':
                 inputs['EFI/Microsoft/Boot/' + rel.split('/', 3)[3]] = efi[at:at+length]
-    if existing == job:
-        for path in (root / WIM, root / (WIM + '.NEW')):
-            path.unlink(missing_ok=True)
-    app.need_room(root, [image.stat().st_size, size, *(len(b) for b in inputs.values())])
-    app.put_bytes(root, JOB, json.dumps(job).encode())
-    app.put(root, WIM, image)
+    writes = {JOB: json.dumps(job).encode(), WIM: image}
     for rel, data in inputs.items():
-        app.put_bytes(root, rel, data)
-    app.put_bytes(root, woa.TICKET, woa.ticket(app.table))
+        path = root / rel
+        if not path.is_file() or path.stat().st_size != len(data) or path.read_bytes() != data:
+            writes[rel] = data
+    writes[woa.TICKET] = woa.ticket(app.table)
     if driver and not saved.exists():
-        app.put(root, ORIGINAL, bcd)
-    app.put_bytes(root, BCD, efi[start:start+size])
+        writes[ORIGINAL] = bcd
+    writes[BCD] = efi[start:start+size]
+    discard = [path for path in (root / WIM, root / (WIM + '.NEW')) if existing == job and path.is_file()]
+    app.need_room(root, [esp_peak(root, writes, discard)])
+    for path in discard:
+        path.unlink()
+    for rel, data in writes.items():
+        if isinstance(data, Path):
+            app.put(root, rel, data)
+        else:
+            app.put_bytes(root, rel, data)
 
 
 class Online:
