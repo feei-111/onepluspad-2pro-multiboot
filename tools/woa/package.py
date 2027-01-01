@@ -121,7 +121,8 @@ def build(work, base, feed=None):
         changed = ['bin/installer-device', 'bin/installer-server', 'opt/erhai/ui/erhai-installer-ui']
         for rel in ('tools/build-support/prebuilt.py', 'tools/installer/media_usb.py', 'tools/boot-hook.py', 'tools/installer/layout.py', 'tools/installer/main.py',
                     'tools/installer/tablet.py', 'tools/installer/setup_server.py', 'tools/installer/woa.py',
-                    'tools/installer/isc_volumes.py', 'tools/build-support/tablet.py', 'boot/menu/config.py'):
+                    'tools/installer/isc_volumes.py', 'tools/build-support/tablet.py', 'boot/menu/config.py',
+                    'boards/erhai/status-profile.json5', 'userland/update/erhai-update'):
             changed.append('opt/erhai/src/' + rel)
         additions = ['bin/ntfscat', 'bin/wimlib-imagex', 'bin/mkntfs', 'bin/unsquashfs'] + [
             'lib/aarch64-linux-gnu/' + lib for lib in
