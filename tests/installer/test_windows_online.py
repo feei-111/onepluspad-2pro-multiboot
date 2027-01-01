@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+"""ARM64 ISO transport, GPT transaction boundaries and Windows boot handoff."""
+from contextlib import nullcontext
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+import urllib.error
+import zipfile
+
+from test_woa import planned
+import windows_deploy as deploy
+import windows_source as source
+import woa
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Online(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.ms = object.__new__(source.Microsoft)
+        self.ms.url = 'https://' + source.CDN + '/dbazure/' + source.FILENAME + '?temporary'
+
+    def test_link_is_dynamic_but_cannot_redirect_the_install_to_a_mirror_or_a_new_iso(self):
+        def response(url, checksum):
+            return io.BytesIO(f"""<metalink xmlns="urn:ietf:params:xml:ns:metalink"><file name="{source.FILENAME}">
+                <hash type="sha-256">{checksum}</hash><size>{source.ISO['iso_size']}</size>
+                <url>{url}</url></file></metalink>""".encode())
+        with mock.patch.object(source.urllib.request, 'urlopen') as ask:
+            ask.return_value = response(self.ms.url, source.ISO['sha256'])
+            self.assertEqual(source.resolve(), self.ms.url)
+            for url, sha in [(self.ms.url.replace(source.CDN, 'example.com'), source.ISO['sha256']),
+                             (self.ms.url, '0'*64)]:
+                ask.return_value = response(url, sha)
+                with self.assertRaises(ValueError):
+                    source.resolve()
+
+    def test_expiration_and_range_mismatch(self):
+        def response(start):
+            r = io.BytesIO(b'xyz')
+            r.status = 206
+            r.geturl = lambda: self.ms.url
+            r.headers = {'Content-Range': f'bytes {start}-5/{source.ISO["iso_size"]}'}
+            return r
+        denied = urllib.error.HTTPError(self.ms.url, 403, 'expired', {}, None)
+        with mock.patch.object(source, 'resolve', return_value=self.ms.url+'1') as renew, \
+                mock.patch.object(source.urllib.request, 'urlopen', side_effect=[denied, response(3), response(0)]):
+            self.assertEqual(self.ms.block(3, 3, digest(b'xyz')), b'xyz')
+            renew.assert_called_once()
+            with self.assertRaisesRegex(ValueError, 'range'):
+                self.ms.block(3, 3, digest(b'xyz'))
+
+    def test_resume_at_first_bad_piece_even_after_the_url_changes(self):
+        data = b'abcdefghijklmn'
+        spec = dict(offset=100, size=len(data), sha256=digest(data),
+                    pieces=[digest(data[n:n+4]) for n in range(0, len(data), 4)])
+        calls = []
+
+        def fetch(start, size):
+            calls.append(start)
+            return data[start-100:start-100+size]
+
+        dest = self.root / deploy.WIM_FILE
+        self.ms.read = fetch
+        with mock.patch.object(source, 'PIECE', 4), mock.patch.dict(source.ISO, wim=spec):
+            with self.assertRaises(InterruptedError):
+                self.ms.download('wim', dest, lambda done, total: done < 8)
+            self.assertEqual(dest.read_bytes(), data[:8])
+            calls.clear()
+            self.ms.url += '-new'
+            self.ms.download('wim', dest, lambda *_: None)
+            self.assertEqual(calls, [108, 112])
+            dest.write_bytes(data[:4]+b'BAD!'+data[8:])
+            calls.clear()
+            self.ms.download('wim', dest, lambda *_: None)
+            self.assertEqual(calls, [104, 108, 112])
+            self.assertEqual(dest.read_bytes(), data)
+            self.ms.read = lambda start, size: b'!'*size
+            dest.write_bytes(data[:6])
+            with self.assertRaisesRegex(ValueError, 'Incorrect Windows'):
+                self.ms.download('wim', dest, lambda *_: None)
+            self.assertEqual(dest.read_bytes(), data[:4])
+
+    def test_driver_versions_and_filter(self):
+        name = 'T200-Drivers-ARM64-GPU215-Touch209.zip'
+        path = self.root / name
+        with zipfile.ZipFile(path, 'w') as z:
+            for file, version in [('03_erhai_touch/erhai_touch.inf', '209'), ('11_qcom_gpu/qcom_gpu.inf', '215')]:
+                z.writestr('T200-Drivers/Drivers/' + file, 'DriverVer=12/26/2026,26.12.26.' + version + '\r\n')
+        item = dict(name=name, state='uploaded', digest='sha256:'+woa.sha(path),
+                    browser_download_url=source.driver_url('v1.2.0', name))
+        release = dict(tag_name='v1.2.0', draft=False, prerelease=False, assets=[item, dict(name='Other.zip')])
+        with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(json.dumps(release).encode())):
+            options = source.driver_catalog()
+        self.assertEqual(set(options), {'drivers-gpu', 'drivers-touch'})
+        with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(json.dumps(release).encode())) as fetch:
+            self.assertEqual(source.driver_catalog('v1.2.0'), options)
+            self.assertTrue(fetch.call_args.args[0].endswith('/releases/tags/v1.2.0'))
+        with self.assertRaisesRegex(ValueError, 'release tag'):
+            source.driver_catalog('../latest')
+        folder = self.root / 'Drivers'
+        selected = source.extract_drivers(path, folder, 'drivers-touch', options['drivers-touch']['version'])
+        self.assertEqual(selected, [('erhai_touch.inf', '26.12.26.209')])
+        self.assertFalse((folder / '11_qcom_gpu').exists())
+        with self.assertRaisesRegex(ValueError, 'version'):
+            source.extract_drivers(path, self.root / 'bad', 'drivers-gpu', '225')
+
+    def test_maintenance_never_runs_the_clean_install_transaction(self):
+        app = mock.Mock()
+        app.args.layout = 'android-macos-windows'
+        app.installed_layout.return_value = app.args.layout
+        app.table = app.confirmed_table = planned()
+        app.windows_bit = 1 << 7
+        app.installed_os_mask.return_value = 0x86
+        app.esp.side_effect = lambda: nullcontext(self.root)
+        for mode in source.MAINTENANCE:
+            app.mode = mode
+            app.media = mock.Mock(layout=app.args.layout, mode=mode)
+            deploy.maintain(app, 'state.json')
+            app.media.apply.assert_called_once_with(app, app.table)
+            app.channel.run.assert_called_with('installer-device set-next-boot windows')
+        for unsafe in (app.install, app.finish, app.write_boot, app.repartition, app.fb.erase):
+            unsafe.assert_not_called()
+        app.confirmed_table = planned()
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            deploy.maintain(app, 'state.json')
+        app.confirmed_table = app.table
+        (self.root / 'state.json').touch()
+        with self.assertRaisesRegex(ValueError, 'pending'):
+            deploy.maintain(app, 'state.json')
+
+    def test_only_pre_handoff_matching_windows_volume_can_resume_dirty(self):
+        app = mock.Mock()
+        app.table = planned()
+        app.esp.side_effect = lambda **_: nullcontext(self.root)
+        job = deploy.job_for(app, 'reinstall-windows', {'sha': 'abc'})
+        marker = self.root / deploy.JOB
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(dict(job, staging_volume='volume-1')))
+        devices = {'windows': self.root / 'windows'}
+        with mock.patch.object(deploy, 'volume_id', return_value='volume-1'):
+            self.assertTrue(deploy.format_windows(app, devices, job))
+            (self.root / woa.TICKET).touch()
+            self.assertFalse(deploy.format_windows(app, devices, job))
+            with self.assertRaisesRegex(ValueError, 'unfinished'):
+                deploy.format_windows(app, devices, dict(job, target='different'))
+        with mock.patch.object(deploy, 'volume_id', return_value='new-volume'):
+            with self.assertRaisesRegex(ValueError, 'volume changed'):
+                deploy.format_windows(app, devices, job)
+        app.fb.erase.assert_not_called()
+
+    def test_incomplete_repair_allows_separately_confirmed_reinstall(self):
+        app = mock.Mock()
+        app.args.layout = 'android-macos-windows'
+        app.installed_layout.return_value = app.args.layout
+        app.table = app.confirmed_table = planned()
+        app.windows_bit = 1 << 7
+        app.installed_os_mask.return_value = 0x86
+        app.esp.side_effect = lambda **_: nullcontext(self.root)
+        marker = self.root / deploy.JOB
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(deploy.job_for(app, 'repair-windows', {})))
+        app.mode = 'reinstall-windows'
+        app.media = mock.Mock(layout=app.args.layout, mode=app.mode, package={})
+        app.media.check.side_effect = ValueError('network')
+        with self.assertRaisesRegex(ValueError, 'network'):
+            deploy.maintain(app, 'state.json')
+        self.assertTrue(marker.exists())
+        app.media.check.side_effect = None
+        deploy.maintain(app, 'state.json')
+        self.assertFalse(marker.exists())
+        app.media.apply.assert_called_once_with(app, app.table)
+
+    def test_network_change_stops_reading_before_piece_boundary(self):
+        stream = io.BytesIO(bytes(1 << 20))
+        with self.assertRaises(InterruptedError):
+            list(source.blocks(stream, 1 << 20, lambda _: False))
+        self.assertLess(stream.tell(), 1 << 20)
+
+    def test_driver_boot_preserves_original_store_and_blocks_a_conflicting_job(self):
+        def put(root, rel, data):
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        app = mock.Mock()
+        app.table = planned()
+        app.put_bytes.side_effect = put
+        app.put.side_effect = lambda root, rel, path: put(root, rel, path.read_bytes())
+        image = self.root / 'test.wim'
+        image.write_bytes(b'test')
+        loader = 'EFI/Microsoft/Boot/bootmgfw.efi'
+        for key in [deploy.BCD, loader, 'EFI/DARWIN/BOOT.BIN', 'EFI/UniXNU/unixnu.toml']:
+            put(self.root, key, b'original')
+        job = deploy.job_for(app, 'drivers-touch', {'sha':'a'*64})
+        publish = lambda: deploy.publish(app, self.root, image, job, b'loader', b'winre', b'sdi')
+        publish()
+        publish()
+        self.assertEqual((self.root / deploy.ORIGINAL).read_bytes(), b'original')
+        self.assertEqual((self.root / deploy.BCD).read_bytes(), b'winre')
+        self.assertEqual((self.root / woa.TICKET).read_bytes(), woa.ticket(app.table))
+        for key in (loader, 'EFI/DARWIN/BOOT.BIN', 'EFI/UniXNU/unixnu.toml'):
+            self.assertEqual((self.root / key).read_bytes(), b'original')
+        # An interrupted DISM job restores the original BCD before touching the driver store.
+        (self.root / deploy.ORIGINAL).replace(self.root / deploy.BCD)
+        publish()
+        self.assertEqual((self.root / deploy.ORIGINAL).read_bytes(), b'original')
+        job['mode'] = 'reinstall-windows'
+        with self.assertRaisesRegex(ValueError, 'different'):
+            publish()
+
+
+if __name__ == '__main__':
+    unittest.main()

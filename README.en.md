@@ -3,7 +3,7 @@
 
 **[Windows deployment guide (Chinese)](docs/WINDOWS.md) · [v1.3.1 release assets](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.1) · [WoA source](https://github.com/feei-111/onepluspad-2pro-woa/tree/4f6c76a52e9beab268855ee7de7d368e563ae2a5)**
 
-This fork of yzddmr6’s macOS port adds Windows, Android + Windows, Android + macOS + Windows and Android + Ubuntu + Windows on OPD2413. A clean install erases existing user data. Windows installation requires locally prepared ARM64 media and a direct USB connection. On a T200 tablet we verified the Windows desktop, Adreno 830, touch, Wi-Fi, Bluetooth and speakers after staged repairs. For a clean installation, rebuild and bind the media with the v1.3.1 source and release assets.
+This fork of yzddmr6’s macOS port adds Windows, Android + Windows, Android + macOS + Windows and Android + Ubuntu + Windows on OPD2413. A clean install erases existing user data. The development installer supports online Windows installation, resumable downloads, Windows-only reinstall, boot repair and offline driver updates. On a T200 tablet we verified the Windows desktop, Adreno 830, touch, Wi-Fi, Bluetooth and speakers after staged repairs. The published v1.3.1 still requires locally bound media over USB.
 
 The Git submodule in `woa/` pins the Windows drivers and T200 accessories. Run `git submodule update --init -- woa` in an existing checkout. The tablet updater needs no Git checkout.
 

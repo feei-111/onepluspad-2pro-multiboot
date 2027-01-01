@@ -1136,8 +1136,8 @@ run = "python3 tests/installer/test_install.py"
 
 [[test]]
 name = "installer-woa"
-paths = ["tests/installer/test_woa.py", "tests/installer/test_media_usb.py", "tools/woa/", "tools/installer/", "tools/boot-hook.py"]
-run = "python3 tests/installer/test_woa.py && python3 tests/installer/test_media_usb.py"
+paths = ["tests/installer/test_windows_online.py", "tests/installer/test_woa.py", "tests/installer/test_media_usb.py", "tools/woa/", "tools/installer/", "tools/boot-hook.py"]
+run = "python3 tests/installer/test_woa.py && python3 tests/installer/test_media_usb.py && python3 tests/installer/test_windows_online.py"
 
 [[test]]
 name = "installer-transport"

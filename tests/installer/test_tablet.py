@@ -1935,6 +1935,7 @@ class Protocol(unittest.TestCase):
                      'battery': (int, type(None)), 'charging': bool},
         'done': {'mode': str, 'reboot_in': int, 'reserved': list, 'deploy_windows': bool, 'note': (str, type(None))},
         'error': {'step': str, 'detail': str, 'log': (str, type(None))},
+        'windows': {'center': bool, 'options': list},
         'media': {'state': str},
         'host_busy': {},
         'charging': {'battery': int, 'charging': bool, 'filling': bool},   # from the interface itself (main.c)
@@ -1945,7 +1946,9 @@ class Protocol(unittest.TestCase):
                step={'check', 'partition', 'download', 'assemble', 'boot'}, reserved={'linux'},
                state={'pending', 'active', 'done'}, error={'auth', 'dhcp', 'dns', 'proxy', 'timeout', None},
                check={'checking', 'up_to_date', 'error'},
-               mode={'update', 'reinstall-macos', 'install', 'restore-android', 'update-installer', 'resize'})
+               mode={'update', 'reinstall-macos', 'install', 'restore-android', 'update-installer', 'resize',
+                     'windows-tools', 'driver-center', 'reinstall-windows', 'repair-windows',
+                     'drivers-standard', 'drivers-gpu', 'drivers-touch'})
 
     def check(self, line):
         self.assertNotIn('\n', line)
@@ -1980,7 +1983,7 @@ class Protocol(unittest.TestCase):
                 self.assertTrue(all(isinstance(gib, int) and least <= gib for _, gib, least in option['parts']))
             self.assertEqual(message['regions'], ['zh_CN', 'zh_TW', 'en_US', 'en_GB', 'ja_JP', 'ko_KR'])
         elif screen == 'media':
-            self.assertIn(message['state'], ('unbound', 'usb', 'lan', 'checking', 'mismatch'))
+            self.assertIn(message['state'], ('unbound', 'usb', 'lan', 'online', 'checking', 'mismatch'))
         elif screen == 'wifi':
             self.assertIn(message['error'], self.IDS['error'])
             for network in message['networks']:
@@ -2998,6 +3001,73 @@ class SelfUpdate(InstalledTablet):
         chosen.mkdir(parents=True)
         (chosen / 'erhai,installed-os').write_bytes(mask.to_bytes(4, 'big'))
         return t
+
+    def test_windows_maintenance_confirmation_and_no_implicit_write(self):
+        for mode in ('repair-windows', 'reinstall-windows'):
+            t = self.boot_tablet(0x86, 'android-macos-windows')
+            server = self.server(None, t=t, online=True)
+            self.assertIn('windows-tools', server.current()['modes'])
+            self.assertIn('driver-center', server.current()['modes'])
+            self.assertEqual(self.press(server, action='mode', value=mode)['screen'], 'welcome')
+            self.assertEqual(self.press(server, action='mode', value='windows-tools')['screen'], 'windows')
+            with mock.patch.object(setup.windows_deploy.Online, 'check_source'):
+                page = self.press(server, action='mode', value=mode)
+            self.assertEqual(page['screen'], 'confirm')
+            self.assertEqual(page['erase'], ['windows_data'] if mode == 'reinstall-windows' else [])
+            self.assertIn('macos_data', page['keep'])
+            self.assertIn('android_data', page['keep'])
+            self.assertEqual('windows_data' in page['keep'], mode == 'repair-windows')
+            self.assertFalse(t.events)
+            self.assertEqual(self.press(server, action='back')['screen'], 'windows')
+
+    def test_driver_center_queries_its_own_channel_and_binds_the_selection(self):
+        t = self.boot_tablet(0x42, 'android-windows')
+        server = self.server(None, t=t, online=False)
+        self.assertEqual(self.press(server, action='mode', value='driver-center')['screen'], 'wifi')
+        package = dict(version='209', tag='v1.2.0', sha='a'*64, url='https://example.test/test.zip')
+        with mock.patch.object(setup.windows_source, 'driver_catalog', return_value={'drivers-touch': package}):
+            self.state.write_text('{"state":"COMPLETED","ip":"10.0.0.2"}')
+            page = self.press(server, action='wifi_connect', ssid='home')
+        self.assertEqual(page, dict(screen='windows', center=True, options=[
+            dict(id='drivers-touch', tag='v1.2.0', version='209')]))
+        self.assertEqual(self.press(server, action='mode', value='reinstall-windows'), page)
+        with mock.patch.object(setup.windows_deploy.Online, 'check_source'):
+            confirm = self.press(server, action='mode', value='drivers-touch')
+        self.assertEqual((confirm['mode'], confirm['erase']), ('drivers-touch', []))
+        self.assertEqual(server.windows_media.package, package)
+        self.assertFalse(t.events)
+        with mock.patch.object(setup.windows_deploy.Online, 'check') as check, \
+                mock.patch.object(setup.windows_deploy.Online, 'apply') as apply:
+            self.press(server, action='confirm')
+            server.worker.join(10)
+        self.assertEqual(self.sent[-1]['screen'], 'done', self.sent[-1])
+        check.assert_called_once_with(server.probe.table, server.installer.work, server)
+        apply.assert_called_once_with(server.installer, server.probe.table)
+        self.assertEqual(t.events, [('next-boot', 'menu')])
+
+    def test_public_online_windows_layout_and_retry(self):
+        server = self.media_server(base=None, online=True)
+        self.catalog.write_text(json.dumps(dict(channel=tablet.woa.CHANNEL, online=True)))
+        with mock.patch.object(setup.windows_deploy.Online, 'check_source',
+                               side_effect=[tablet.woa.MediaError('online', 'offline'), None]):
+            self.assertEqual(self.press(server, action='layout', id='android-windows'),
+                             dict(screen='media', state='online'))
+            self.assertEqual(self.press(server, action='media_retry')['screen'], 'confirm')
+        self.assertEqual(server.windows_media.layout, 'android-windows')
+        self.open_media.assert_not_called()
+
+    def test_pending_windows_job_excludes_conflicting_maintenance(self):
+        t = self.boot_tablet(0x86, 'android-macos-windows')
+        server = self.server(None, t=t)
+        app = server.probe
+        self.assertNotIn('windows-tools', app.modes(dict(state=dict(mode='install'))))
+        self.assertNotIn('driver-center', app.modes(dict(deploying=True)))
+        self.assertEqual(app.modes(dict(windows_job=dict(mode='reinstall-windows'))), ['windows-tools'])
+        server.esp['windows_job'] = dict(mode='reinstall-windows')
+        server.send(server.welcome())
+        tools = self.press(server, action='mode', value='windows-tools')
+        self.assertEqual(tools['options'], [dict(id='reinstall-windows')])
+        self.assertEqual(self.press(server, action='mode', value='repair-windows'), tools)
 
     def test_installer_only_update_does_not_request_windows_from_an_older_stage0(self):
         release = Release('0.17.0')

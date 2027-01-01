@@ -39,6 +39,8 @@ import macos_release
 import store_move
 import system_disk
 import woa
+import windows_deploy
+import windows_source
 import media_usb
 from layout import (ALL_SYSTEMS as LAYOUT_SYSTEMS, CFG, ESP_NAME, ESP_WRITE, WINDOWS_LAYOUTS, MACOS_NAME, NVRAM_NAME,
                     TYPES, Partition, Table, commands, LEAST_GIB, give_to_macos, mkfs_esp, need, plan, shares)
@@ -68,7 +70,7 @@ SAVED_FILES = ('identity/IDENTITY.BIN', PACK, 'kept/unixnu.toml')
 WINDOWS_BIT = 1 << 7
 OS_BITS = {'android': 1 << 1, 'macos': 1 << 2, 'linux': 1 << 3, 'windows': (1 << 6) | WINDOWS_BIT}
 MIN_BATTERY = 30
-MODES = ('update', 'reinstall-macos', 'install', 'restore-android', 'update-installer', 'resize')
+MODES = ('update', 'reinstall-macos', 'install', 'restore-android', 'update-installer', 'resize', *windows_source.MAINTENANCE)
 PREBUILT = runpy.run_path(str(REPO / 'tools/build-support/prebuilt.py'))
 RELEASES_API = PREBUILT['RELEASES_API']
 # Linux sends a SYN at 0, 1, 3 and 7 s (initial RTO 1 s, RFC 6298 2.1, doubled each time): four tries.
@@ -175,9 +177,11 @@ class Events:
 
 
 class TabletInstaller(main.Installer):
+    windows_bit = WINDOWS_BIT
+
     def __init__(self, mode, layout=None, region=None, shell=None, fastboot=None, work=None, events=None,
                  assembly=None, board_toml=main.BOARD['TOML'], gop_toml=main.BOARD['GOP'], account=None,
-                 target_release=None, sizes=None, relays=(), first_relay=None, confirmed_table=None):
+                 target_release=None, sizes=None, relays=(), first_relay=None, confirmed_table=None, windows_media=None):
         """SIZES: the GiB of Android, Linux and Windows an installation makes, where they are not the default. RELAYS: those the user
         allows for GitHub's files; FIRST_RELAY, the one to ask first."""
         need(mode in MODES, f'Unknown mode {mode}')
@@ -188,6 +192,7 @@ class TabletInstaller(main.Installer):
         self.account = account or {}
         self.target_release = target_release
         self.confirmed_table = confirmed_table
+        self.media = windows_media
         self.relays, self.first_relay, self.routes = relays, first_relay, None
         self.events = events or Events()
         self.assembly_module = assembly
@@ -349,6 +354,9 @@ class TabletInstaller(main.Installer):
                             found[key] = json.loads((root / rel).read_text())
                         except json.JSONDecodeError:
                             found[key] = None
+                if (root / windows_deploy.JOB).is_file():
+                    found['windows_job'] = windows_deploy.current_job(root)
+                found['deploying'] = (root / woa.TICKET).is_file()
                 found['identity'] = (root / main.identity.FILE).is_file()
                 found['environment'] = all((root / self.own_env()[1] / name).is_file() for name in ENV)
                 try:
@@ -481,6 +489,14 @@ class TabletInstaller(main.Installer):
             found.append('update')
         if installed and 'macos' in installed and esp.get('identity'):
             found.append('reinstall-macos')
+        if installed in WINDOWS_LAYOUTS and not esp.get('state'):
+            job = esp.get('windows_job')
+            if job and job.get('mode') in windows_source.DRIVERS:
+                return ['windows-tools', 'driver-center']
+            if job and job.get('mode') in windows_source.MAINTENANCE:
+                return ['windows-tools']
+            if not job and not esp.get('deploying'):
+                found.extend(('windows-tools', 'driver-center'))
         if installed and esp.get('version') and esp.get('identity') and self.can_give(installed):
             found.append('resize')
         found.append('install')
@@ -592,17 +608,27 @@ class TabletInstaller(main.Installer):
             with self.esp() as root:
                 if self.channel.run(f'if erhai-self-image {quote(root / directory)}; then echo present; fi') == 'present':
                     shutil.copytree(root / directory, staged)
+        retained = self.path('/sys/firmware/initrd')
+        if not staged.exists() and isinstance(self.media, windows_deploy.Online) and retained.is_file():
+            staged.mkdir()
+            for name in ('Image', 'erhai.dtb'):
+                shutil.copyfile(woa.ROOT / name, staged / name)
+            shutil.copyfile(retained, staged / 'initramfs.img')
+            cmd = (woa.ROOT / 'cmdline').read_text() + ' erhai.initrd_sha256=' + woa.sha(staged / 'initramfs.img')
+            (staged / 'cmdline').write_text(cmd + '\n')
+            self.channel.run(f'erhai-self-image {quote(staged)}')
         if not staged.exists():
             image = self.work / 'installer.img'
-            opener = media_usb.opener()
+            opener = None if isinstance(self.media, windows_deploy.Online) else media_usb.opener()
             # A companion serving private installation media also has this exact installer.
             # The public URL is versioned. The USB protocol uses a flat file namespace.
             url = own['url']
-            if getattr(self, 'media', None):
+            if self.media and not isinstance(self.media, windows_deploy.Online):
                 url = self.media.base + '/installer.img'
-            elif isinstance(opener, media_usb.Opener):
+            elif isinstance(opener, media_usb.Opener) and not self.media:
                 url = urllib.parse.urljoin(url, '/installer.img')
-            with opener.open(url, timeout=60) as remote, image.open('wb') as local:
+            fetch = opener.open if opener else urllib.request.urlopen
+            with fetch(url, timeout=60) as remote, image.open('wb') as local:
                 need(int(remote.headers['Content-Length']) == int(self.fb.variable('partition-size:boot_a'), 16),
                      'Incorrect multiboot installer image size')
                 shutil.copyfileobj(remote, local, 4 << 20)
@@ -870,16 +896,22 @@ class TabletInstaller(main.Installer):
                               debug_channel=bool(esp.get('debug')))
         deploy = windows and not keep and 'deploy:windows' not in self.state['completed']
         stage = windows and mac and not keep and 'assemble:' + MACOS_NAME not in self.state['completed']
-        if deploy or stage:
-            self.media = woa.Media(self.args.layout)
+        if (deploy or stage) and self.media is None:
+            self.media = windows_deploy.media(self.args.layout)
+        online = isinstance(self.media, windows_deploy.Online)
+        if online:
+            need(self.media.mode == 'install' and self.media.layout == self.args.layout, 'Windows selection changed')
         if deploy:
-            self.media.check(new)
+            if online:
+                self.media.check(new, self.work, self.events)
+            else:
+                self.media.check(new)
             if 'android' in LAYOUT_SYSTEMS[self.args.layout] and not resumed:
                 # A former host install may have no ESP recovery archive. Its v4 Stage 0
                 # contains the original Android kernel, which read_android_v4 restores.
                 base = self.work / 'backup' / ('android' if record['android_source'] else 'current') / 'boot_a.img'
                 runpy.run_path(str(main.HOOK_TOOL))['read_android_v4'](base.read_bytes())
-        if stage:
+        if stage and not online:
             self.stage_prebuilt()
         if not keep and not resumed:
             self.stage_environment(esp)
@@ -893,9 +925,11 @@ class TabletInstaller(main.Installer):
         if not (keep and windows):
             actions.append(('partition', 'flash', 'macos_nvram'))
         actions.append(('download', 'environment', 'macos_esp'))
+        if online and deploy:
+            actions.append(('download', 'deploy', 'windows'))
         if mac:
             actions.append(('download', 'assemble', MACOS_NAME))
-        if windows and not keep:
+        if windows and not keep and not online:
             actions.append(('assemble', 'deploy', 'windows'))
         actions.append(('boot', 'files', 'macos_esp'))
         actions.append(('boot', 'boot', 'boot_a'))
@@ -938,6 +972,9 @@ class TabletInstaller(main.Installer):
             if not self.resumed:
                 (root / STATE).unlink(missing_ok=True)   # before the files an earlier run's calls written
                 if not keep:
+                    # The same ESP location may now belong to a different Windows partition.
+                    for rel in (windows_deploy.JOB, woa.TICKET):
+                        (root / rel).unlink(missing_ok=True)
                     self.drop_others(root, 'EFI/UniXNU', DIR)
             for directory in ('EFI/DARWIN', 'EFI/UniXNU', DIR):
                 (root / directory).mkdir(parents=True, exist_ok=True)
@@ -1300,6 +1337,8 @@ class TabletInstaller(main.Installer):
         try:
             self.connect()
             try:
+                if self.mode in windows_source.MAINTENANCE:
+                    return windows_deploy.maintain(self, STATE)
                 getattr(self, self.mode.replace('-', '_').replace('reinstall_macos', 'install'))()
             finally:
                 # The installer's init keeps the disk read-only but while a transaction writes.

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import urllib.parse
 import zipfile
+import zlib
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'tools/installer'))
@@ -98,6 +99,39 @@ def configure_release(root, version):
     own.write_text(json.dumps(data) + '\n')
 
 
+def standalone(work, root, tmp, kernel, boot, version):
+    """Tools for public installation. No Microsoft media or user-specific source is included."""
+    target = root / 'opt/erhai/multiboot'
+    bind = tmp / 'binder'
+    subprocess.run([REPO / 'tools/woa/build-probe', bind, os.environ['MINGW_INCLUDE'], 'bind'], check=True)
+    put(bind / 'bind.exe', target / 'bind.exe')
+    release = json.loads((root / 'etc/erhai-installer.json').read_text())
+    module = f'usr/lib/modules/{release["kernel_release"]}/kernel/fs/ntfs3/ntfs3.ko'
+    # Kernel and matching GPL module from the same pinned OnePlus Ubuntu v1.0.2 release.
+    data = subprocess.check_output(['unsquashfs', '-cat', work / 'private/media/ubuntu.squashfs', module])
+    need(hashlib.sha256(data).hexdigest() == 'db822840ac56b2afb14e12662b6aefb83483fe9e0c51ec004870581f1c878fe9',
+         'Wrong installer ntfs3 module')
+    (root / 'lib/modules/ntfs3.ko').write_bytes(data)
+    overlay = tmp / 'ubuntu'
+    switch = tmp / 'boot-switch'
+    subprocess.run([sys.executable, REPO / 'tools/boot-switch/build.py', '--host', switch,
+                    REPO / 'boards/erhai/board.toml', '-static'], env=dict(os.environ, CC='aarch64-linux-gnu-gcc'), check=True)
+    subprocess.run([REPO / 'tools/boot-switch/linux/install'], check=True,
+                   env=dict(os.environ, DESTDIR=str(overlay), BOOT_SWITCH_BIN=str(switch)))
+    (overlay / 'etc/fstab').write_text('/dev/disk/by-partlabel/linux_rootfs / ext4 defaults,noatime 0 1\n'
+                                      '/dev/disk/by-partlabel/linux_data /home ext4 defaults,noatime 0 2\n')
+    (overlay / 'etc/hostname').write_text('erhai\n')
+    (overlay / 'etc/hosts').write_text('127.0.0.1 localhost\n127.0.1.1 erhai\n::1 localhost ip6-localhost ip6-loopback\n')
+    subprocess.run(['tar', '--owner=0', '--group=0', '--mtime=@0', '--sort=name', '-C', overlay, '-cf',
+                    target / 'ubuntu-tools.tar', 'etc', 'usr'], check=True)
+    # retain_initrd keeps precisely the bytes measured by erhai-self-image, including the new installer itself.
+    (target / 'Image').write_bytes(zlib.decompress(kernel, 31))
+    (target / 'erhai.dtb').write_bytes(boot['dtb'])
+    words = boot['cmdline'].decode().split()
+    cmd = ' '.join(w for w in words if not w.startswith('erhai.initrd_sha256='))
+    (target / 'cmdline').write_text(cmd + f' retain_initrd erhai.multiboot={woa.CHANNEL} erhai.release={version}')
+
+
 def build(work, base, feed=None):
     version = (REPO / 'VERSION').read_text().strip()
     src = work / 'inputs' / ('v' + UPSTREAM_VERSION) / 'installer.img'
@@ -121,10 +155,12 @@ def build(work, base, feed=None):
         changed = ['bin/installer-device', 'bin/installer-server', 'opt/erhai/ui/erhai-installer-ui']
         for rel in ('tools/build-support/prebuilt.py', 'tools/installer/media_usb.py', 'tools/boot-hook.py', 'tools/installer/layout.py', 'tools/installer/main.py',
                     'tools/installer/tablet.py', 'tools/installer/setup_server.py', 'tools/installer/woa.py',
+                    'tools/installer/windows_source.py', 'tools/installer/windows_deploy.py',
+                    'tools/installer/windows-arm64.json', 'tools/woa/finish.cmd', 'tools/woa/repair-devices.cmd',
                     'tools/installer/isc_volumes.py', 'tools/build-support/tablet.py', 'boot/menu/config.py',
                     'boards/erhai/status-profile.json5', 'userland/update/erhai-update'):
             changed.append('opt/erhai/src/' + rel)
-        additions = ['bin/ntfscat', 'bin/wimlib-imagex', 'bin/mkntfs', 'bin/unsquashfs'] + [
+        additions = ['lib/modules/ntfs3.ko', 'bin/ntfscat', 'bin/wimlib-imagex', 'bin/mkntfs', 'bin/unsquashfs'] + [
             'lib/aarch64-linux-gnu/' + lib for lib in
             ('libntfs-3g.so.89', 'libfuse3.so.3', 'libwim.so.15', 'liblz4.so.1', 'liblzo2.so.2')]
         patch = {name: woa.sha(root / name) if (root / name).is_file() else None for name in changed}
@@ -147,8 +183,9 @@ def build(work, base, feed=None):
                  'woa.img': work / 'inputs/erhai-uefi-20261231.img'}
         for file in woa.ROLES.values():
             put(files.get(file, work / 'firmware' / file), multi / file)
+        standalone(work, root, tmp, compressed, boot, version)
         (multi / 'overlay.json').write_text(json.dumps(patch, sort_keys=True))
-        manifest = dict(channel=woa.CHANNEL, version=version, feed=feed or PREBUILT['RELEASES_API'],
+        manifest = dict(channel=woa.CHANNEL, version=version, online=True, feed=feed or PREBUILT['RELEASES_API'],
                         sha256={p: woa.sha(multi / p) for p in woa.ROLES.values()})
         if base:
             manifest.update(base=base, edition='ARM64-Pro-3', media=catalog(media),
@@ -177,7 +214,7 @@ def build(work, base, feed=None):
         BUILDER['newc'](root, archive)
         ramdisk = lzma.compress(archive.read_bytes(), format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, preset=6)
         cmdline = boot['cmdline'].replace(original_hash, hashlib.sha256(ramdisk).hexdigest().encode())
-        cmdline += b' erhai.multiboot=' + woa.CHANNEL.encode() + b' erhai.release=' + version.encode()
+        cmdline += b' retain_initrd erhai.multiboot=' + woa.CHANNEL.encode() + b' erhai.release=' + version.encode()
         payload = HOOK['write_v2_boot'](compressed, ramdisk, boot['dtb'], cmdline, boot['version'], boot['addresses'])
         image = tmp / 'installer.img'
         HOOK['seal_boot_image'](payload, len(original), None, REPO / 'tools/build-support/avbtool.py', image)

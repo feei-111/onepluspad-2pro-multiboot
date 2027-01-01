@@ -21,6 +21,8 @@ import urllib.parse
 import urllib.request
 
 import tablet
+import windows_deploy
+import windows_source
 from layout import ALL_SYSTEMS as LAYOUT_SYSTEMS, GIB, LAYOUTS, LEAST_GIB, give_to_macos, need, plan, shares
 import seed_settings  # in image/, which main puts on the path
 
@@ -31,6 +33,7 @@ MARK = '/bin/installer-mark'
 # installer-server leaves this once a computer has run a command in this session.
 HOST = '/run/installer-host'
 STEPS = {
+    **dict.fromkeys(windows_source.MAINTENANCE, ('check', 'download', 'assemble', 'boot')),
     'install': ('check', 'partition', 'download', 'assemble', 'boot'),
     'reinstall-macos': ('check', 'partition', 'download', 'assemble', 'boot'),
     'update': ('check', 'download', 'boot'),
@@ -180,6 +183,8 @@ class Server(tablet.Events):
         self.checking = None   # only the current release or media check may advance the interface
         self.media_wifi = False
         self.target_release = None
+        self.windows_media = None
+        self.packages = {}
         self.confirmed = confirmed   # the user confirmed an update before this start, and has chosen nothing else since
         self.region = 'zh_CN'
         self.account = {}
@@ -388,7 +393,9 @@ class Server(tablet.Events):
                     region=self.region, regions=regions)
 
     def after_layout(self):
-        if 'macos' in LAYOUT_SYSTEMS[self.layout]:
+        if self.mode in windows_source.MAINTENANCE:
+            self.send(self.confirm())
+        elif 'macos' in LAYOUT_SYSTEMS[self.layout]:
             self.send(dict(screen='account', error=None))
         else:
             self.send(self.confirm())
@@ -396,7 +403,18 @@ class Server(tablet.Events):
     def check_media(self, connected=False):
         self.media_wifi = False
         try:
-            media = tablet.woa.Media(self.layout)
+            if self.mode == 'driver-center':
+                if not connected and not self.online():
+                    self.choose_media_network()
+                    return
+                self.send(dict(screen='media', state='checking'))
+                self.checking = threading.Thread(target=self.find_drivers, daemon=True)
+                self.checking.start()
+                return
+            if self.mode in windows_source.MAINTENANCE:
+                media = windows_deploy.Online(self.layout, self.mode, self.packages.get(self.mode))
+            else:
+                media = windows_deploy.media(self.layout)
         except tablet.woa.MediaError as error:
             self.send(dict(screen='media', state=error.reason))
             return
@@ -404,6 +422,9 @@ class Server(tablet.Events):
             self.report(f'Media catalog: {error}')
             self.send(dict(screen='media', state='mismatch'))
             return
+        self.windows_media = media if isinstance(media, windows_deploy.Online) else None
+        if self.windows_media:
+            self.windows_media.activity = lambda count: self.mark()
         if not media.usb:
             if media.local:
                 self.send(dict(screen='media', state='usb'))
@@ -414,6 +435,27 @@ class Server(tablet.Events):
         self.send(dict(screen='media', state='checking'))
         self.checking = threading.Thread(target=self.probe_media, args=(media,), daemon=True)
         self.checking.start()
+
+    def find_drivers(self):
+        try:
+            packages = windows_source.driver_catalog((self.esp.get('windows_job') or {}).get('tag'))
+        except Exception as error:
+            self.report(f'Driver release: {error}')
+            self.guarded(self.media_checked, 'online')
+            return
+        self.guarded(self.show_drivers, packages)
+
+    def show_drivers(self, packages):
+        if self.checking is not threading.current_thread():
+            return
+        self.checking = None
+        self.history.pop()
+        pending = self.esp.get('windows_job') or {}
+        self.packages = {mode: p for mode, p in packages.items() if not pending or
+                         (mode == pending['mode'] and p['sha'] == pending['drivers'])}
+        need(self.packages, 'The selected WoA driver release changed')
+        self.send(dict(screen='windows', center=True, options=[
+            dict(id=mode, version=p['version'], tag=p['tag']) for mode, p in self.packages.items()]))
 
     def choose_media_network(self):
         self.media_wifi = True
@@ -439,6 +481,17 @@ class Server(tablet.Events):
         self.after_layout()
 
     def download_bytes(self):
+        if self.mode in windows_source.SERVICE or self.mode == 'driver-center':
+            return windows_source.ISO['winre']['size']
+        if self.mode == 'reinstall-windows' or isinstance(self.windows_media, windows_deploy.Online):
+            size = windows_source.ISO['wim']['size']
+            if self.mode == 'install':
+                systems = LAYOUT_SYSTEMS[self.layout]
+                if 'macos' in systems:
+                    size += NOMINAL_BYTES['download']
+                if 'linux' in systems:
+                    size += windows_deploy.UBUNTU_SIZE
+            return size
         if self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS and 'macos' not in LAYOUT_SYSTEMS[self.layout]:
             return 0   # Windows and optional Ubuntu are transferred in the assembly step.
         if self.mode in ('check-update', 'update-installer'):
@@ -450,7 +503,8 @@ class Server(tablet.Events):
     def wifi(self, networks=None, connecting=None, error=None):
         previous = self.current() if self.current() and self.current()['screen'] == 'wifi' else {}
         return dict(screen='wifi', networks=networks if networks is not None else previous.get('networks', []),
-                    connecting=connecting, error=error, download_mib=0 if self.media_wifi else self.download_bytes() >> 20)
+                    connecting=connecting, error=error, download_mib=0 if self.media_wifi and not self.windows_media and self.mode != 'driver-center'
+                    else self.download_bytes() >> 20)
 
     def online(self):
         try:
@@ -535,6 +589,13 @@ class Server(tablet.Events):
             erase = ['android_data'] + [f'{s}_data' for s in ('linux', 'macos', 'windows') if s in had]
             keep = ['android_system'] if 'android' in LAYOUT_SYSTEMS[layout] else []
             table = self.planned(layout, self.sizes)
+        elif self.mode in windows_source.MAINTENANCE:
+            need(installed in tablet.WINDOWS_LAYOUTS and layout == installed, 'Windows is not installed')
+            if self.mode == 'reinstall-windows':
+                erase = ['windows_data']
+            keep = [k for s, k in (('android', 'android_data'), ('android', 'android_system'), ('linux', 'linux_data'),
+                                   ('macos', 'macos_data'), ('windows', 'windows_data')) if s in had and k not in erase]
+            table = probe.table
         elif self.mode == 'reinstall-macos':
             erase = ['macos_data']
             keep = [k for s, k in (('android', 'android_data'), ('android', 'android_system'), ('linux', 'linux_data'),
@@ -561,7 +622,7 @@ class Server(tablet.Events):
 
     def relays(self):
         """The relays of GitHub's files to offer, by the name shown."""
-        if self.mode in ('restore-android', 'resize'):
+        if self.mode in ('restore-android', 'resize', *windows_source.MAINTENANCE):
             return {}
         return {urllib.parse.urlsplit(relay).netloc: relay for relay in self.probe.assembly()['RELAYS']}
 
@@ -599,6 +660,8 @@ class Server(tablet.Events):
         if name == 'assemble' and total:
             # The assembly counts its stages, not bytes: weigh them as the step's nominal bytes.
             done, total = NOMINAL_BYTES['assemble'] * done // total, NOMINAL_BYTES['assemble']
+        if name == 'download' and self.windows_media:
+            total = max(total or 0, self.progress.total[name])
         self.progress.update(name, done, total)
         now = time.monotonic()
         if now - self.last_sent >= 0.5:
@@ -647,7 +710,9 @@ class Server(tablet.Events):
                 options = dict(self.options, events=self)
                 options['layout'] = self.layout
                 options['sizes'] = self.sizes
-                if self.mode == 'install' and 'windows' in LAYOUT_SYSTEMS[self.layout]:
+                if self.windows_media and self.mode in ('install', *windows_source.MAINTENANCE):
+                    options['windows_media'] = self.windows_media
+                if self.mode in windows_source.MAINTENANCE or (self.mode == 'install' and 'windows' in LAYOUT_SYSTEMS[self.layout]):
                     options['confirmed_table'] = self.probe.table
                 options['region'] = self.region
                 if self.account:
@@ -659,6 +724,7 @@ class Server(tablet.Events):
                 self.installer = self.make(self.mode, **options)
                 self.installer.run()
         except InterruptedError:   # the download ended for change_network, and the disk is read-only again
+            self.refresh_windows_target()
             self.progress = None
             self.history.pop()   # the confirmation, which follows the Wi-Fi screen
             self.send(self.wifi(networks=self.scan()))
@@ -667,7 +733,7 @@ class Server(tablet.Events):
             # A companion can be disconnected after the layout check. Retry never confirms a write.
             self.report(f'Media preflight: {error}')
             self.progress = None
-            while self.history and self.current()['screen'] != 'layouts':
+            while self.history and self.current()['screen'] not in ('layouts', 'windows'):
                 self.history.pop()
             self.send(dict(screen='media', state=error.reason))
             return
@@ -687,7 +753,8 @@ class Server(tablet.Events):
         self.send(dict(screen='done', mode=self.mode,
                        reboot_in=0 if note else REBOOT_SECONDS,
                        reserved=self.reserved(self.installer.args.layout), note=note,
-                       deploy_windows=self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS))
+                       deploy_windows=self.mode in windows_source.MAINTENANCE or
+                       (self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS)))
 
     def active_step(self):
         if self.progress is None:
@@ -732,7 +799,7 @@ class Server(tablet.Events):
         if screen == 'media':
             # A failed media preflight ends before partitioning. Back is still available on the next Wi-Fi page.
             self.worker = None
-        if screen == 'media' and kind == 'change_network' and self.current()['state'] == 'lan':
+        if screen == 'media' and kind == 'change_network' and self.current()['state'] in ('lan', 'online'):
             self.history.pop()
             self.choose_media_network()
             return
@@ -765,13 +832,35 @@ class Server(tablet.Events):
             # The release check failed; it runs again once a network is joined.
             self.mode = 'check-update'
             self.send(self.wifi(networks=self.scan()))
+        elif kind == 'mode' and screen == 'windows':
+            target = action['value']
+            if target not in {item['id'] for item in self.current()['options']}:
+                return
+            self.mode = target
+            self.check_media()
         elif kind == 'mode' and screen == 'welcome':
+            if action['value'] not in ('install', 'reinstall-macos', 'resize', 'update', 'restore-android'):
+                if action['value'] not in ('windows-tools', 'driver-center') or action['value'] not in self.current()['modes']:
+                    return
+            self.windows_media = None
+            self.packages = {}
             self.mode = action['value']
             self.change = self.target_release = None
             self.media_wifi = False
             self.account = {}
             self.layout, self.sizes = None, {}
-            if self.mode in ('install', 'reinstall-macos', 'resize'):
+            if self.mode in ('windows-tools', 'driver-center'):
+                self.layout = self.probe.installed_layout()
+                pending = self.esp.get('windows_job') or {}
+                if self.mode == 'driver-center':
+                    self.mode = 'driver-center'
+                    self.check_media()
+                else:
+                    options = ['repair-windows', 'reinstall-windows']
+                    if pending.get('mode') == 'reinstall-windows':
+                        options = ['reinstall-windows']
+                    self.send(dict(screen='windows', center=False, options=[dict(id=k) for k in options]))
+            elif self.mode in ('install', 'reinstall-macos', 'resize'):
                 self.send(self.layouts())
             elif self.mode == 'update':
                 self.plan_update()
@@ -791,6 +880,7 @@ class Server(tablet.Events):
             self.region = action.get('region', self.region)
             self.history[-1] = self.layouts()   # what Back shows
             self.media_wifi = False
+            self.windows_media = None
             if self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS:
                 state = self.probe.resume_state(self.esp, self.layout, self.sizes)
                 if not state or 'deploy:windows' not in state['completed']:
@@ -828,12 +918,19 @@ class Server(tablet.Events):
             in_b = kind == 'reboot' and self.current() and self.current().get('note') == 'slot-b'
             self.reboot_command('reboot-bootloader' if in_b else kind)
 
+    def refresh_windows_target(self):
+        # A retry after partitioning must compare against the exact table that this run wrote.
+        if self.mode == 'install' and self.windows_media and getattr(self.installer, 'state', None):
+            self.installer.unchanged(self.installer.table)
+            self.probe.table = self.installer.table
+
     def back(self):
         """From an error, the screen before it; elsewhere, the screen before this one."""
         if not self.history:
             self.start()
             return
         if self.history and self.history[-1]['screen'] in ('confirm',) and self.progress is not None:
+            self.refresh_windows_target()
             self.progress = None
             if self.mode == 'update':
                 self.change = self.probe.new_macos()   # none is left once the new system was committed
@@ -852,6 +949,8 @@ class Server(tablet.Events):
 
     def lacks_network(self):
         """Whether the transaction chosen has something to download, and nothing to do it with yet."""
+        if self.windows_media:
+            return not self.online()
         if self.mode == 'install' and self.layout in tablet.WINDOWS_LAYOUTS and 'macos' not in LAYOUT_SYSTEMS[self.layout]:
             return False
         if self.mode in ('restore-android', 'resize') or 'image' in (self.target_release or {}) or self.online():

@@ -1,7 +1,8 @@
 @echo off
 rem SPDX-License-Identifier: BSD-2-Clause-Patent
 setlocal EnableExtensions
-echo OPD2413 - Windows 11 ARM64 deployment
+set "task=install"
+echo OPD2413 - Windows 11 ARM64 %task%
 wpeinit
 if not "%errorlevel%"=="0" goto fail
 X:\Windows\System32\bind.exe >X:\volumes.txt
@@ -16,10 +17,20 @@ for /f "tokens=1-4" %%A in (X:\volumes.txt) do (
 if not defined winid goto fail
 if not exist S:\EFI\Microsoft\Boot\BCD goto fail
 if not exist S:\sources\boot.wim goto fail
+if "%task%"=="drivers" (
+    move /y S:\EFI\Microsoft\Boot\BCD.erhai S:\EFI\Microsoft\Boot\BCD || goto fail
+)
+if not exist W:\Erhai mkdir W:\Erhai
+if not exist W:\Erhai\Scratch mkdir W:\Erhai\Scratch
+set "drivers=W:\Erhai\Drivers"
+if "%task%"=="repair" goto repair
+if "%task%"=="drivers" (
+    set "drivers=X:\ErhaiDrivers"
+    goto drivers
+)
 if not exist W:\ErhaiInstall.wim goto fail
 if not exist W:\Erhai\Drivers\01_qcom_smmu\qcom_smmu.inf goto fail
 echo Matched ESP, Windows and recovery volumes.
-if not exist W:\Erhai\Scratch mkdir W:\Erhai\Scratch
 if exist W:\Erhai\applied.ok goto drivers
 echo Applying Windows 11 ARM64 Pro, index 3...
 dism /Apply-Image /ImageFile:W:\ErhaiInstall.wim /Index:3 /ApplyDir:W:\ /EA /Verify /ScratchDir:W:\Erhai\Scratch /LogPath:W:\Erhai\apply.log
@@ -27,27 +38,38 @@ if not "%errorlevel%"=="0" goto fail
 echo applied>W:\Erhai\applied.ok
 :drivers
 if not exist W:\Windows\System32\winload.efi goto fail
-if not exist W:\Windows\System32\Recovery\Winre.wim goto fail
+if "%task%"=="install" if not exist W:\Windows\System32\Recovery\Winre.wim goto fail
 if not exist W:\Windows\System32\reagentc.exe goto fail
 echo Installing OPD2413 drivers...
 set "args=/English /Image:%osroot%\ /ScratchDir:W:\Erhai\Scratch"
-dism %args% /Add-Driver /Driver:W:\Erhai\Drivers /Recurse /LogPath:W:\Erhai\drivers.log
+dism %args% /Add-Driver /Driver:%drivers% /Recurse /LogPath:W:\Erhai\drivers.log
 set "rc=%errorlevel%"
 if not "%rc%"=="0" if not "%rc%"=="3010" goto fail
 dism %args% /Get-Drivers /Format:Table /LogPath:W:\Erhai\list.log >W:\Erhai\drivers.txt
 if not "%errorlevel%"=="0" goto fail
 set /a seen=0
-for /r W:\Erhai\Drivers %%F in (*.inf) do (
-    find /i "%%~nxF" W:\Erhai\drivers.txt >nul || goto fail
-    set /a seen+=1 >nul
+if exist X:\Windows\System32\erhai-versions.txt (
+    for /f "tokens=1,2" %%F in (X:\Windows\System32\erhai-versions.txt) do (
+        call :verify_driver %%F %%G || goto fail
+        set /a seen+=1 >nul
+    )
+) else (
+    for /r "%drivers%" %%F in (*.inf) do (
+        find /i "%%~nxF" W:\Erhai\drivers.txt >nul || goto fail
+        set /a seen+=1 >nul
+    )
 )
-echo Driver Store %seen% of 21
+echo Driver store packages verified: %seen%
+if "%seen%"=="0" goto fail
+if "%task%"=="drivers" goto complete
 if not "%seen%"=="21" goto fail
 if not exist R:\Recovery\WindowsRE mkdir R:\Recovery\WindowsRE
 xcopy W:\Windows\System32\Recovery\Winre.wim R:\Recovery\WindowsRE\ /h /y /v
 if not "%errorlevel%"=="0" goto fail
 W:\Windows\System32\reagentc.exe /setreimage /path R:\Recovery\WindowsRE /target W:\Windows
 if not "%errorlevel%"=="0" goto fail
+:repair
+if not exist W:\Windows\System32\winload.efi goto fail
 echo Installing Windows Boot Manager...
 bcdboot W:\Windows /s S: /f UEFI /l zh-CN /c /v
 if not "%errorlevel%"=="0" goto fail
@@ -63,12 +85,24 @@ if not "%rc%"=="0" (
 bcdedit /store "%bcd%" /enum {default} > W:\Erhai\bcd.txt
 if not "%errorlevel%"=="0" goto fail
 find /i "\Windows\system32\winload.efi" W:\Erhai\bcd.txt >nul || goto fail
-del /f /q W:\ErhaiInstall.wim W:\Erhai\applied.ok
+if "%task%"=="install" del /f /q W:\ErhaiInstall.wim W:\Erhai\applied.ok
+:complete
 del /f /q S:\EFI\erhai-installer\deploy.bin
+if exist S:\EFI\erhai-installer\windows.json del /f /q S:\EFI\erhai-installer\windows.json
 del /f /q S:\sources\boot.wim S:\boot\boot.sdi
-echo Windows Boot Manager installed. Choose Windows again until setup completes.
+echo Windows %task% completed. Choose Windows again.
 wpeutil reboot
 exit /b 0
+
+:verify_driver
+rem Match the original INF and the complete version on the same DISM table row.
+for /f "tokens=1-8 delims=|" %%a in ('find /i "%1" W:\Erhai\drivers.txt') do (
+    for /f "tokens=1" %%n in ("%%b") do if /i "%%n"=="%1" (
+        for /f "tokens=1" %%v in ("%%g") do if "%%v"=="%2" exit /b 0
+    )
+)
+echo Missing driver %1 version %2
+exit /b 1
 
 :system_store
 set "objects=HKLM\ErhaiBCD\Objects"

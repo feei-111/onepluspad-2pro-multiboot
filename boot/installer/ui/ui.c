@@ -37,14 +37,14 @@ enum {
     S_MAINTAIN, S_INSTALLED, S_THIS_RELEASE, S_LAYOUT_TITLE, S_RESIZE,
     S_RESIZE_TITLE, S_RESIZE_NOTE, S_RANGE, S_REST, S_REGION, S_CONTINUE, S_BACK, S_WIFI_TITLE,
     S_ACCOUNT, S_USER, S_REPEAT, S_DEFAULT, S_PUBLIC, S_RESERVED, S_BAD_USER, S_BAD_PASSWORD,
-    S_MEDIA_TITLE, S_MEDIA_CHECK, S_MEDIA_USB, S_MEDIA_UNBOUND, S_MEDIA_LAN, S_MEDIA_MISMATCH, S_MEDIA_RETRY,
+    S_MEDIA_TITLE, S_MEDIA_CHECK, S_MEDIA_USB, S_MEDIA_UNBOUND, S_MEDIA_LAN, S_MEDIA_MISMATCH, S_MEDIA_RETRY, S_MEDIA_ONLINE,
     S_WIFI_MEDIA, S_WIFI_NEED, S_SCAN, S_NO_NETWORKS, S_OPEN, S_NETWORK, S_PICK_NETWORK, S_PASSWORD, S_SHOW, S_HIDE,
     S_PROXY, S_PROXY_HINT, S_CONNECT, S_CONNECTING, S_ERR_AUTH, S_ERR_DHCP, S_ERR_DNS, S_ERR_PROXY, S_ERR_TIMEOUT,
     S_CONFIRM_TITLE, S_CONFIRM_SIZES, S_CONFIRM_RESTORE, S_CONFIRM_INSTALLER, S_ERASE, S_KEEP,
     S_SIZES, S_CHANGE, S_NO_WAY_BACK, S_GOES_ON, S_LINUX_LATER, S_MINUTES, S_SOURCE, S_SOURCE_AUTO, S_RELAYS_OK, S_RELAYS_RISK, S_HOLD,
     S_STARTING, S_INSTALLING, S_MOVING, S_UPDATING, S_RESTORING, S_ETA_MIN,
     S_CHANGE_NETWORK, S_CHANGE_SOURCE, S_STOPPING_DOWNLOAD,
-    S_ETA_LESS, S_CHARGER, S_DONE, S_DEPLOY, S_DEPLOY_NOTE, S_MOVED, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE,
+    S_ETA_LESS, S_CHARGER, S_DONE, S_DEPLOY, S_DEPLOY_NOTE, S_SERVICE, S_SERVICE_NOTE, S_DRIVERS_HINT, S_WIN_HINT, S_MOVED, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE,
     S_INSTALLER_MENU_NOTE, S_REBOOT, S_REBOOT_ANDROID,
     S_REBOOT_MENU, S_REBOOT_IN, S_REBOOTING, S_UNMARKED, S_SLOT_B, S_CHECK_UPDATE, S_CHECKING, S_UP_TO_DATE, S_CHECK_ERR,
     S_ERR_TITLE, S_ERR_STEP, S_ERR_HELP_LOG, S_ERR_HELP, S_RETRY, S_POWEROFF, S_POWERING_OFF, S_HOST_BUSY_TITLE,
@@ -86,7 +86,9 @@ static const char *const STR[S_COUNT][2] = {
     [S_BACK] = { "返回", "Back" },
     [S_WIFI_TITLE] = { "连接 Wi‑Fi", "Connect to Wi‑Fi" },
     [S_MEDIA_TITLE] = { "Windows 安装介质", "Windows installation media" },
-    [S_MEDIA_CHECK] = { "正在检查电脑提供的安装文件…", "Checking installation files on the computer…" },
+    [S_MEDIA_CHECK] = { "正在检查下载来源和安装文件…", "Checking sources and installation files…" },
+    [S_MEDIA_ONLINE] = { "无法验证微软镜像链接或 WoA 发行文件。请检查网络后重新检测。若版本已更换，请更新安装器。",
+                         "Cannot verify the Microsoft image or WoA release. Check the network and try again. If the image changed, update the installer." },
     [S_MEDIA_USB] = { "安装 Windows 需要电脑提供安装介质。请用 USB 数据线直连电脑，启动介质服务。"
                       "等电脑显示 USB media ready 后，点「重新检测」。",
                       "Connect the tablet directly to a computer by USB and start the media service. "
@@ -164,6 +166,13 @@ static const char *const STR[S_COUNT][2] = {
     [S_STOPPING_DOWNLOAD] = { "正在停止下载…", "Stopping download…" },
     [S_CHARGER] = { "请接上充电器，完成前不要关机。", "Keep the charger connected and do not power off until it finishes." },
     [S_DONE] = { "安装完成", "Installation complete" },
+    [S_SERVICE] = { "维护环境已就绪", "Maintenance ready" },
+    [S_SERVICE_NOTE] = { "重启时选择 Windows 完成操作。驱动入库后，由 Windows 选择实际加载的版本。",
+                         "Choose Windows at restart to finish. Windows selects which staged driver to load." },
+    [S_DRIVERS_HINT] = { "从 WoA 正式版选择驱动，重启后离线添加到驱动库。T200 为测试签名，不改签名策略，不强制切换版本。",
+                         "Select a WoA release package to stage offline at restart. T200 packages are test-signed. No policy change or forced version switch." },
+    [S_WIN_HINT] = { "修复仅重建 Windows 启动文件和 BCD。重装将清空 Windows 与恢复分区，下载简体中文 Windows 11 专业版 ARM64。中断后可重新选择重装以续传。",
+                     "Repair rebuilds Windows boot files and BCD. Reinstall erases Windows and recovery and downloads Windows 11 Pro ARM64 (Simplified Chinese). Select again to resume." },
     [S_DEPLOY] = { "已写入系统镜像", "System images written" },
     [S_DEPLOY_NOTE] = { "重启后进入 Windows 安装环境。请在每次重启时选择 Windows，直到完成首次设置。",
                         "Windows setup runs after restart. Choose Windows at each restart until setup finishes." },
@@ -227,12 +236,21 @@ static const struct name STEP_NAMES[] = {
     { NULL, NULL, NULL },
 };
 static const struct name MODE_NAMES[] = {
+    { "windows-tools", "Windows 维护", "Windows maintenance" },
+    { "driver-center", "驱动更新中心", "Driver update center" },
+    { "repair-windows", "修复 Windows 引导", "Repair Windows boot" },
+    { "reinstall-windows", "重装 Windows", "Reinstall Windows" },
+    { "drivers-standard", "标准驱动包", "Standard drivers" },
+    { "drivers-gpu", "T200 显卡驱动", "T200 graphics" },
+    { "drivers-touch", "T200 触控驱动", "T200 touch" },
     { "update", "更新到 %s", "Update to %s" }, { "reinstall-macos", "重装 macOS", "Reinstall macOS" },
     { "resize", "给 macOS 更多空间", "More space for macOS" }, { "install", "全新安装", "Clean install" },
     { "restore-android", "恢复 Android", "Restore Android" },
     { NULL, NULL, NULL },
 };
 static const struct name MODE_NOTES[] = {
+    { "windows-tools", "修复引导或单独重装 Windows，保留其他系统", "Repair boot or reinstall Windows only" },
+    { "driver-center", "查看 WoA 正式版，选择要更新的驱动", "Choose drivers from the stable WoA release" },
     { "update", "数据全部保留，只换启动文件和内核", "Keeps all data; replaces the boot files and kernel" },
     { "reinstall-macos", "仅清空 macOS，其他系统不动", "Erases macOS only" },
     { "resize", "macOS 的数据保留，空间从 Ubuntu 或 Android 划出", "Keeps macOS and its data; the space comes from Ubuntu or Android" },
@@ -1416,6 +1434,11 @@ static void build_confirm(const cJSON *m)
     if (mode_is(m, "update-installer")) {
         snprintf(a, sizeof a, T(S_CONFIRM_INSTALLER), jstr(m, "target_version") ? jstr(m, "target_version") : "");
         text(card, a, F96, C_FG, 0);
+    } else if (mode_is(m, "reinstall-windows") || mode_is(m, "repair-windows") ||
+               (jstr(m, "mode") && !strncmp(jstr(m, "mode"), "drivers-", 8))) {
+        text(card, name_of(MODE_NAMES, jstr(m, "mode")), F96, C_FG, 0);
+        text(card, T(mode_is(m, "reinstall-windows") || mode_is(m, "repair-windows") ?
+                     S_WIN_HINT : S_DRIVERS_HINT), F44, C_MUTED, 1708);
     } else {
         text(card, T(mode_is(m, "restore-android") ? S_CONFIRM_RESTORE : mode_is(m, "resize") ? S_CONFIRM_SIZES : S_CONFIRM_TITLE), F96, C_FG, 0);
     }
@@ -1611,6 +1634,7 @@ static void build_done(const cJSON *m)
 {
     char a[128];
     int windows = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "deploy_windows"));
+    int service = windows && !mode_is(m, "install") && !mode_is(m, "reinstall-windows");
     int restored = mode_is(m, "restore-android");
     int installer = mode_is(m, "update-installer");
     lv_obj_t *col = stack(root, LV_FLEX_FLOW_COLUMN, 40);
@@ -1619,11 +1643,11 @@ static void build_done(const cJSON *m)
     lv_obj_t *c = box(col, 0, 0, 200, 200, C_FG, -1, 0, 100);
     check(c, 200);
     box(col, 0, 0, 1, 20, -1, -1, 0, 0);
-    text(col, T(restored ? S_RESTORED : installer ? S_DONE_INSTALLER : windows ? S_DEPLOY : mode_is(m, "resize") ? S_MOVED : S_DONE), F128, C_FG, 0);
+    text(col, T(restored ? S_RESTORED : installer ? S_DONE_INSTALLER : service ? S_SERVICE : windows ? S_DEPLOY : mode_is(m, "resize") ? S_MOVED : S_DONE), F128, C_FG, 0);
     const char *note = jstr(m, "note");
     int menu = installer && note && !strcmp(note, "menu");
     if (installer || windows) {
-        int hint = windows ? S_DEPLOY_NOTE : menu ? S_INSTALLER_MENU_NOTE : S_INSTALLER_REBOOT_NOTE;
+        int hint = service ? S_SERVICE_NOTE : windows ? S_DEPLOY_NOTE : menu ? S_INSTALLER_MENU_NOTE : S_INSTALLER_REBOOT_NOTE;
         lv_obj_t *l = text(col, T(hint), F52, C_MUTED, 2400);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     }
@@ -1645,12 +1669,37 @@ static void build_done(const cJSON *m)
                          1, on_reboot, NULL);
 }
 
+static void build_windows(const cJSON *m)
+{
+    int center = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "center"));
+    const cJSON *options = cJSON_GetObjectItemCaseSensitive(m, "options");
+    const cJSON *entry;
+    lv_obj_t *col = stack(root, LV_FLEX_FLOW_COLUMN, 48);
+    lv_obj_center(col);
+    text(col, name_of(MODE_NAMES, center ? "driver-center" : "windows-tools"), F96, C_FG, 0);
+    text(col, T(center ? S_DRIVERS_HINT : S_WIN_HINT), F52, C_MUTED, 1900);
+    cJSON_ArrayForEach(entry, options) {
+        const char *id = jstr(entry, "id");
+        const char *version = jstr(entry, "version");
+        const char *tag = jstr(entry, "tag");
+        char label[256];
+
+        if (!id)
+            continue;
+        snprintf(label, sizeof label, "%s%s%s%s%s", name_of(MODE_NAMES, id),
+                 version ? "  ·  " : "", version ? version : "", tag ? "  ·  " : "", tag ? tag : "");
+        button(col, 1900, 160, label, 0, on_mode, (void *)id);
+    }
+    button(col, 440, 150, T(S_BACK), 0, on_action, "back");
+}
+
 static void build_media(const cJSON *m)
 {
     const char *state = jstr(m, "state");
     int note = !state ? S_MEDIA_MISMATCH :
                !strcmp(state, "checking") ? S_MEDIA_CHECK :
                !strcmp(state, "unbound") ? S_MEDIA_UNBOUND :
+               !strcmp(state, "online") ? S_MEDIA_ONLINE :
                !strcmp(state, "usb") ? S_MEDIA_USB :
                !strcmp(state, "lan") ? S_MEDIA_LAN : S_MEDIA_MISMATCH;
     lv_obj_t *card = box(root, 0, 0, 2200, LV_SIZE_CONTENT, C_IDLE, C_BDR, 2, 40);
@@ -1663,7 +1712,7 @@ static void build_media(const cJSON *m)
     lv_obj_t *row = stack(card, LV_FLEX_FLOW_ROW, 40);
     if (note != S_MEDIA_CHECK && note != S_MEDIA_UNBOUND)
         button(row, 520, 150, T(S_MEDIA_RETRY), 1, on_action, "media_retry");
-    if (note == S_MEDIA_LAN)
+    if (note == S_MEDIA_LAN || note == S_MEDIA_ONLINE)
         button(row, 760, 150, T(S_CHANGE_NETWORK), 0, on_action, "change_network");
     button(row, 400, 150, T(S_BACK), 0, on_action, "back");
 }
@@ -1765,6 +1814,8 @@ static void draw(const cJSON *m, int entering)
         build_welcome(m);
     else if (!strcmp(s, "layouts"))
         build_layouts(m);
+    else if (!strcmp(s, "windows"))
+        build_windows(m);
     else if (!strcmp(s, "media"))
         build_media(m);
     else if (!strcmp(s, "account"))

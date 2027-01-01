@@ -1,0 +1,294 @@
+{
+  "iso_size": 8852006912,
+  "sha256": "cd573df724862300895d0f5d0836e663756d22cc4e964c752efdc05b4fc09e8b",
+  "wim": {
+    "offset": 744343552,
+    "size": 7864545655,
+    "sha256": "de1c9b5b7d1a7c3eaf946f38d99024d8be3f6dad037f01e29fea5daf75fae4c9",
+    "pieces": [
+      "952ea5d5dc52357791ae0bb2b2e4586c55a3ec93bcc1ad7ca1379419c167872a",
+      "b68119f821a3b08a2a67644ad7b40b558119920812d48a24ffbb9fa2b87ec7b6",
+      "f2aee76fb347815c67649708ddda52a0dc78f5be27786b1986188ddba06c23d8",
+      "d141c8ee2d6c6aac8cc888ebd3ba714466460d91b00959df1456e955e9b8294b",
+      "a37611a385029b98c22fb263a7e7fee8acfccec01d795c0c615f33fe2478a894",
+      "64b4682d74d2454f434f09c7049535eff2222338f2951ae1a0b688c47441f7dd",
+      "bc01e23c8df7bbe1ea7d284eb4804965766b7d54bfd2fe1711f5e41a75c65577",
+      "9235764a0371728eda7f721514b6f0933cb5a3627e98e10a900d1807e6fa2385",
+      "a1622680cb0001ffa07733b817945f050e8353ea15926dafc0a84f818e0e1f05",
+      "43ae74084ecf13329c18c063c5e0afd03929b06412adb8af967dea6731c05d90",
+      "d58e3a025b7d2f6b9d0c0356ea9692fe21ac3c055b4d1253751f3e4d213f8d55",
+      "d1a7d4183156794295e582991fab029de0d0d1d7cccc2adde50d95306ddaab78",
+      "a0e6d5f3ce73ff1e983bac614297ca63cf2a6b3faa6958ae8fa08b7aebae2992",
+      "5b18fc2149e6488a277769edd0bf2184c74fa7c6b280788ba0599cd1ec4f7e00",
+      "974086552ae37f78eddf07d537bfab9516aa1bb0660cab566a6199a9ec779bab",
+      "4c0acf72c672177775f1a5aa2fea92e43b7a8c038255a914451b353f04f3c7c8",
+      "099632aafe1856fbbe43aa2c49fda1ff825effea83ce0d50cbe5c0d24c642087",
+      "655b5c621e8ef9696a69de5a7b75c851d7193ff7a64322d624a25ae9a96572e5",
+      "3a2fbdb9a0e4990bfd1461c43dda550a1c913282509059cc884444ec3dedd537",
+      "0b55ae61bdf28dd28daf12a27c673e9e2084b895136e1376d298dabe5ced5661",
+      "b5566dbd040642e9ec3a8a60ac3c056a45390e1ebf7a38be5f19fb371a1b5365",
+      "8bc4c2783ec69a182e9cde45785e13dd21a1c105f792abd68ea04438f93f6d16",
+      "a22b7d51ec7b62cfc504a35b55371005b9522f0e6bd2e6cd45817ea763c4a2c7",
+      "048d987de09e223035c9353a19fcdf96dd3aee82a49355ad811e640114732f65",
+      "6f720ea7103dac9a5d93ab9b32b9c851bcc8593fd5028f9f9bfd5f4872dd04ff",
+      "ef00603d08735638137f242b8d0b00ddfa5b113ecc7cc9eb2638f422113fe9a4",
+      "9a9a3f137b462c5cc1f592e7241bb99bc99d702b991884ea6c853487a209a17f",
+      "cf9d0a4490f8e0ac9c5c429613eb328e654791497460c89fb20a6c1c8ab80254",
+      "ee90eb7c86827780ae76d80c382489263b0d31527a114b4de395267017ae4424",
+      "3868f033d621eaa3f03afdc95ced0c3d43772011f758bfbe0cbd424484b15055",
+      "e09655a6e64f486c88bfd6e7a6a5a5eaf4419dea8618cc225e58d09dc571521d",
+      "3655ae4f196340a9192a0494dd7e00bbf6568e90e333abe89cb8fd97b0a90b7e",
+      "5bcad7393e27494963c1bdb2640fdabb4eb066fb584da4767abd5d93f5759b65",
+      "8ab633efadd8cfc1e8e9134012d6071c7b0d582a06ea021da2f8e22afb8ca5a1",
+      "5ab5a6ee3f1a4601c679dc16a76533dc9efa73da949b763d556e60106075a1d3",
+      "e6f469da5a4069f3014443fdcfc96aa95730e5cc8f70f7b38ef3678ad9b4f009",
+      "531f02a8bb5ca25a6c177630bfb233d9ede99f18fc00d7c71dd54ca04f8ae3cf",
+      "da21db1667d896986c69ab19758d28fc74977fe7f837a144111f4e0abfe098dc",
+      "7d38f2306913aaf843b6ed7ccaf4632f1fa17f4941142df1de5ade74bc5620e0",
+      "42521b806153fecb708ed5794532385c3f7aba19126c22574151b759dfb35191",
+      "f760a8eee5698a9e4ecb37c2df516eaf966a2ff11ff54d5f4eb4912131159357",
+      "7cd2014ff5600d8644f0c105147fa61496e6823ac12d18152c1286102293ce4d",
+      "813fbda8d486444e706ef4d0a53efabdddfd4b7d2d22ed248af21bbe09a178b8",
+      "fa35791f496eb14acc25d6a82cf222bfd8a892d14a35693b51608a1d07fa9864",
+      "a2ddad26b246e45a274154084474a84c89525157f2e87a88a477c8c1600227f4",
+      "983b79ec0badc491d93be7100e6868f206da3283ad0b3e9c2a1ab1a3e56163dd",
+      "8903e7589b50379b4681f8f8073812be914ad9bb715d87d93d60f5f7ffa259c5",
+      "2457b02a5ed34c41428107517924df8c1e1d77eded26ee927430c49f5a9ee4f9",
+      "de687af4a7994cc69bfd5bcc6f7225754684dac7f82bf7f9c9b6e44882760149",
+      "a6ba4a331936664152151174e48ae07520b01e39ee8e56b4e4eb0ed9b025f41c",
+      "236c248c34ebaf57f58f2a7c8666693c7c367f7f097a9f945c13077bfcf9f54e",
+      "23befc98705b491414eccbe1cb4765164cd4bc713ed95704be32aed4bcadef63",
+      "721ff37032e0736b5153f745bc3c34597483fde23d580b127863aee1a4d2da02",
+      "4cc2755eccfbd859c75601f8dbcf6aa82ef9e195636a99b4044395d130c0c1a7",
+      "f529184071baf95fe8b0ee4e6c7563cdcf3665602c3e1cd350f3b89d1f5deee7",
+      "3ac272535d7cbc9de4f9560311fee31d391b9a46afd3e0bd0a63ae67fd1d2089",
+      "7fe816794b1fabb3c4ba59545e138123bf855df938e3afa7b97ba7a6b113f8e8",
+      "3187be3baf91434953fbafd94a836b8bd3c3d4fde6416718830ff135e029398c",
+      "a9f52c70e93331c4eebde18703f296e9a91d1f993c7869037cf2a99c45bebf26",
+      "c7f366e1df958dbd79ac12edd45e39096a05162a1c6e454562dc8b0668a8b744",
+      "8e7abae0e55559b8ccc71a0dc850e43e870a30756d28470bc46927b16b2bef72",
+      "e217081ad83f0c3453a0cd0d349b177d5e0953f66a4339f45f0c8f07d9442760",
+      "5d35082a095b8bbd2c5a93f1d75cdccbd8ddfb8541e101366b70a80536999593",
+      "6a4042a88c320697f8241f58f54640fea47624e86963beb0b11b7c675adb02a1",
+      "46dc9da4d2e60d58b6c8a2fd87585320c78a6d6701fbbb31c30972f0a0b4ee8d",
+      "436ab6abcc7dc115eb55a8456157ffa7e5285a54e0fe4d44d4959b70986cd4a3",
+      "d38fb5a36e528066c6c067fe257db9bc1dd8640478213b04d116c45c0ee8d649",
+      "248eebf7bd6a038d6de027a344264ce183855b5f947079efd152af7a0c6f5653",
+      "6f9f018754d278e28750e43e6a2f9e60fdb10752e563594b20531a956c1c9e4c",
+      "79e8fdbe79f417d2e5ae2f07647f7032adeef58611c99bb93ece2b9198f45a57",
+      "900bf1e642fc864962a41a1a4f48078c937b7046af16197f4dd4d31c57efa210",
+      "2e537d5863e55d5d53c7b31718dbb909c32beb97895cd43b4532499b7682251f",
+      "f5857774fa6a92fee422e55f23190f18f2edbf9c4194994d0303ffb06e21eb67",
+      "601ab46c6492096d77efe9882dc0fc606b673df8b17898c28d1ae3064ac40c3a",
+      "69a5d22da04f1da0380e8c04298b4d843e81864726e6789224b0ed494e8d61b7",
+      "03b62ebbe2bb5d2236acbf9d09b5ab6120e8d6834054fa95ba7058a4097e3999",
+      "144f26795550ed1a2c2a7ffa5cdb5a4b0ebbe6336495d378a9fb55ec42133a93",
+      "7ab419d0440d31cf9670105f8d8e36a9b09e894d8f17aff4aa9cde8ab20d2650",
+      "6735454bce101ba42c32b34afd6a08d01ea1eed0627fa1b11bae0b0c887eaac7",
+      "2cfd84ada57b4f570337dbd58a44f5796b31b1b9fedbedfa40f914103529ebdb",
+      "6d61d4f8ebd808a7e6e9f351f465179629f32d1cb4e3e579966f0f299163fd91",
+      "7648e3a2e5e8fdf68553651ebfc6233c8bf2e54df77b0df167f25c39b03cf2ac",
+      "ca80ed5d0808fe367727cdf5182e224ec6a4cebdbd55e6b779f65a47535dc4f5",
+      "d6c2345f1a116146566793ec2044776eb9dbdaec3a240dd65a62390a318a303f",
+      "76ac34e0e9a2be965d8875d54a6c5b878776230ca309a9fe2a570ece6f495953",
+      "a5e68f4bf7d9e32e12b5082648577bb262512e4ef00bdc5839dd81dbe6776599",
+      "6356998fd4ae5a4e7d6eda1268997de9acc476a25fc82224dda7d919a53b18f4",
+      "67736eec45861d170dec8cd7678966b980157b627f37fcd702fa7f0a6437db52",
+      "828751f210895ee7b9522839706612c9072369cc601d83b6ea48e256ebf7aef4",
+      "0fe3a01b52e3255affc84352ccf22728342ac335a8e6bd058dd5c41087e4ddb8",
+      "bcb04c1f8103cb0bb39bc625679cf4eb81681c67e1e9e100ad9f3e45a2987abe",
+      "cdf6cbf5f0705b6962fb12af9bbeb509ed10a876f424dfa2dfef2850b1a8a3ea",
+      "da9d9aafec587ff76095e75c69dab5f090c6325080da2dd2a056ccd66fc0fc68",
+      "b352e9fd4ac28773738124ced53b9d86f2c5a07027e02d638b3c360916e4bc8f",
+      "e024c1d6596c5552a37030140d0e33e506b69b5371841f5e93b251a6c1638301",
+      "7f8eaf30ad077d9b16c978631bf36f57824e34f681a9d212e83df92ef1514ac4",
+      "9309e1918011706cea8a16f1b1ec35422089bc2cf02058fbf07d4d1075c2612a",
+      "0d2f2af944d56c0513de1b17c83f5a2558c67b976d2a0d3877f99547ef73e1ea",
+      "cc58f78c05cd9cf3708eda7d9037ad7bc5e74f51f2d47313941fa972595cdf5d",
+      "6d89e42f3f0f9fa7fc24572423281498281b88f888906565fd8fabbf744b6d01",
+      "238adc8b6c772c8837a7de84779a9151a8dbd05f5a2b306c683a7d9d167c5584",
+      "c5cefd85a5accd634706fb56f727423e69d65701a45bcfbffb648f79208a173d",
+      "5d445dfbfff4b2f38aa92f370f5a3e6bf0ff2a154e865293db3794785f822e67",
+      "c0f3b08ef78111640df4bfc52f1188a8e1fb2eb7a6f997d44e8446f61851219b",
+      "114cf96bbea0494a2655d8a81fe7cf3534dd2d000516c1118abffc036c650141",
+      "5b711a28686d50b3d92ce34e471f01fea9a0b430e2a781c2e9b20585d29f5765",
+      "be81678fb050e25bcf6c353d1dd0e592aaac2df893a36905103b392856866e70",
+      "e89f80a3f459009da34022dbe06a61eb91de0fbb0545b07a34bce5c45f9cbf0c",
+      "effd462dfe7dc58b4c55fb725657e9bb4017f0a8a38ac31858dc4085e9c30aad",
+      "d2843f5f6987618ee019f1409e6c780e7e1c1b4aa638e22e26bf039287d65cfa",
+      "e039bdc2f4ec323fc2182a973fd5764d7d905ded2563f7a0b4d54f3f629e1f6a",
+      "dd6891e56375db7cccd0e89a5063f30393ee238413456d71f98be6e34f79ca91",
+      "d57ffbcc9288691a56a2f4751786f05e7b23b08595ea33d279e605186dcd6d7a",
+      "b4e8c9fcfe56ceb12112d7f4ef4eb16130deb18a97653dfa86f905114460501a",
+      "5e02b3cde62b2a32ced369e88d12944dbec656c09b1f99d679a726fb88be2662",
+      "6d8a3c1eaee8f10adc72c573d57d97a970fffe6f0383781d288094a806001beb",
+      "799b2cff1c6091effe172eaba0bb50babca54392bd7c9b30d307755854ecbc1d",
+      "1963a0ec99514344bbe9e18100acba30527514c8e466cb4374d497721f8ee362"
+    ]
+  },
+  "winre": {
+    "offset": 5020008120,
+    "size": 814995022,
+    "sha256": "10c44d9a793922df2d7ddc35d3c1315a9a0236478d5ffb4681dc24689940b77a",
+    "pieces": [
+      "9950a6a9b2a706e7bddb2c8d5d689e1ee3fa0017f9b439b50520661171e4948c",
+      "078ef622cfada358cff388444bf376fff17a0de8456811d90eebbaf85ddc960e",
+      "bda1150d15d5030d21a0d7eb2cb61fcfe532320023cfcf988097124a1b84e654",
+      "19718bcab2b531bfc71d26d4693edf9d891fd19e86853ea38b6c6d6e505adfbf",
+      "dcab752ceddb7f3d54fd190c0e698284104d474acc66c44377bb8efcb0f37d5b",
+      "a4ec8b98fb9d97336fbf37bde185bc8f7a51595e94ac3eb1d480ad27d7b49c1c",
+      "fde099219cf2713fc25331fb8e991df3843d0a18e7ca209b62f30bfdf24f65cf",
+      "2cb674af2151f91ede75c084db81734a4f6b257722ebd6672b088f3e290a1ba3",
+      "0ec273af87db9006c24ee98c4c6c9fdd73fcdad2ce96cd9f97e177f5b979cb02",
+      "3e4eb64a43b6d2bfe6074ebf3ad488a821443a9e5845da91356118a5fd61b898",
+      "abd56e6e8a9117a4c155b32f20e3cb2291f9ddb135d91fb573d56940675acf79",
+      "419426d13f136e4f7d02e897d7dc1e15f03325dfe1a31dd78c551ec50ecf7f91",
+      "f4c592bf465e0f7e60a936db0f81a6490336ca4badf42e0e8188b3e3454a7901"
+    ]
+  },
+  "efi": {
+    "offset": 8810713088,
+    "size": 41293824,
+    "sha256": "4222d3cf2062ab186c0a9b2f6770f19951efd0f833cc3cc0a2ee40c3bcaac06f",
+    "files": {
+      "efi/microsoft/boot/bcd": [
+        0,
+        16384
+      ],
+      "efi/microsoft/boot/boot.stl": [
+        16384,
+        12006
+      ],
+      "efi/microsoft/boot/cdboot.efi": [
+        1974272,
+        968096
+      ],
+      "efi/microsoft/boot/cdboot_noprompt.efi": [
+        3694592,
+        968096
+      ],
+      "efi/microsoft/boot/cipolicies/active/{5dac656c-21ad-4a02-ab49-649917162e70}.cip": [
+        41226240,
+        10564
+      ],
+      "efi/microsoft/boot/cipolicies/active/{82443e1e-8a39-4b4a-96a8-f40ddc00b9f3}.cip": [
+        41238528,
+        31409
+      ],
+      "efi/microsoft/boot/cipolicies/active/{cdd5cb55-db68-4d71-aa38-3df2b6473a52}.cip": [
+        41271296,
+        10972
+      ],
+      "efi/microsoft/boot/efisys.bin": [
+        1966080,
+        1720320
+      ],
+      "efi/microsoft/boot/efisys_noprompt.bin": [
+        3686400,
+        1720320
+      ],
+      "efi/microsoft/boot/fonts/chs_boot.ttf": [
+        26273792,
+        3696752
+      ],
+      "efi/microsoft/boot/fonts/cht_boot.ttf": [
+        29972480,
+        3879448
+      ],
+      "efi/microsoft/boot/fonts/jpn_boot.ttf": [
+        33853440,
+        1986904
+      ],
+      "efi/microsoft/boot/fonts/kor_boot.ttf": [
+        35842048,
+        2374036
+      ],
+      "efi/microsoft/boot/fonts/malgun_boot.ttf": [
+        38217728,
+        201992
+      ],
+      "efi/microsoft/boot/fonts/malgun_console.ttf": [
+        38420480,
+        83368
+      ],
+      "efi/microsoft/boot/fonts/malgunn_boot.ttf": [
+        38504448,
+        199444
+      ],
+      "efi/microsoft/boot/fonts/meiryo_boot.ttf": [
+        38705152,
+        176020
+      ],
+      "efi/microsoft/boot/fonts/meiryo_console.ttf": [
+        38881280,
+        92556
+      ],
+      "efi/microsoft/boot/fonts/meiryon_boot.ttf": [
+        38975488,
+        174080
+      ],
+      "efi/microsoft/boot/fonts/msjh_boot.ttf": [
+        39149568,
+        201260
+      ],
+      "efi/microsoft/boot/fonts/msjh_console.ttf": [
+        39352320,
+        204872
+      ],
+      "efi/microsoft/boot/fonts/msjhn_boot.ttf": [
+        39559168,
+        199204
+      ],
+      "efi/microsoft/boot/fonts/msyh_boot.ttf": [
+        39759872,
+        189856
+      ],
+      "efi/microsoft/boot/fonts/msyh_console.ttf": [
+        39950336,
+        98568
+      ],
+      "efi/microsoft/boot/fonts/msyhn_boot.ttf": [
+        40050688,
+        187956
+      ],
+      "efi/microsoft/boot/fonts/segmono_boot.ttf": [
+        40239104,
+        45896
+      ],
+      "efi/microsoft/boot/fonts/segoe_slboot.ttf": [
+        40286208,
+        103024
+      ],
+      "efi/microsoft/boot/fonts/segoen_slboot.ttf": [
+        40390656,
+        102640
+      ],
+      "efi/microsoft/boot/fonts/wgl4_boot.ttf": [
+        40495104,
+        50124
+      ],
+      "efi/microsoft/boot/resources/bootres.dll": [
+        40546304,
+        160576
+      ],
+      "efi/microsoft/boot/resources/bootres_hci.dll": [
+        40708096,
+        102304
+      ],
+      "efi/microsoft/boot/winsipolicy.p7b": [
+        5406720,
+        10341
+      ]
+    }
+  },
+  "sdi": {
+    "offset": 11745280,
+    "size": 3170304,
+    "sha256": "cd2c00ce027687ce4a8bdc967f26a8ab82f651c9becd703658ba282ec49702bd"
+  },
+  "loader": {
+    "offset": 5441536,
+    "size": 3120648,
+    "sha256": "fae47d78487e781aa06466775cb461adeb7ff7f887fe2c15295bb2eb4f4954e1"
+  }
+}

@@ -9,6 +9,20 @@ v1.3.1 采用 20261231 版 WoA UEFI 原始载荷。Windows 布局在全新安装
 
 显卡 .215、触控 .209、手写笔、键盘、合盖现代待机及可选电源工具的源码单独维护在 [WoA Fork](https://github.com/feei-111/onepluspad-2pro-woa/tree/4f6c76a52e9beab268855ee7de7d368e563ae2a5/T200Pad)。本安装器仍使用下述 v3 驱动包，更新 macOS 不会自动替换 Windows 驱动或更改电源配置。
 
+## 开发版安装器
+
+以下功能仅适用于从本次源码构建的在线版。GitHub 上原有的 v1.3.1 仍按下一节操作。首次从电脑运行 `fastboot boot installer.img`，待平板出现触控界面即可拔线。已有新版安装环境时从启动菜单选择「安装与更新」。
+
+- **全新安装**会清空现有用户数据。选择包含 Windows 的布局、容量并联网。安装器从优启通的公开 Metalink 目录动态取得短期链接，仅接受微软 CDN 上指定的简体中文 Windows 11 ARM64 26300.9457。分区前检查来源、启动文件、标准驱动及其哈希。Windows 使用专业版索引 3，语言和版本固定，macOS 地区选项只管 macOS。
+- **断点续传**按 64 MiB 校验目标 Windows 分区上的安装映像，重新选择相同布局和容量，或再次选择相同的独立重装任务。保留连续通过校验的部分，重取首个错误块及后续数据，最后回读完整文件。断电时若还未写入启动菜单，仍需从电脑重新临时启动同一安装器。此续传针对 Windows 安装映像，WinRE 的 DISM 操作按完成阶段继续，无法从任意字节恢复。
+- **Windows 维护 → 重装 Windows** 仅格式化现有 Windows 和恢复分区，重建 Windows 引导。保留 GPT、MSR、Android、macOS、Ubuntu 和三系统菜单。只需修复启动时选择 **修复 Windows 引导**，用 BCDBoot 重建 Windows 启动文件与 BCD，保留系统卷，不修复系统文件损坏或内核崩溃。维护要求 Windows 分区可由 WinRE 访问。
+- **驱动更新中心** 独立读取本项目 WoA 仓库的正式版，显示可选标准包、T200 显卡和触控版本。选择后重新确认，安装器校验 GitHub 附件摘要并只添加选定的 INF 目录。标准包包含 21 套驱动。T200 为测试签名，不自动导入证书，不切换测试模式。入库检查同时匹配 INF 名和完整版本，实际绑定由 Windows 选择，不强制替换已有较新版本。
+- 准备完成后，重启时若出现菜单请选择 Windows。维护和驱动操作通过临时 WinRE 执行，驱动维护在 DISM 前恢复原 BCD。驱动入库结果见 `C:\Erhai\drivers.txt`，详细日志见 `C:\Erhai\drivers.log`。若中断，请继续同一任务。全新安装与重装完成后继续选择 Windows，直至首次设置结束。
+
+镜像按字节范围读取。`tools/installer/windows-arm64.json` 的文件偏移、长度和 SHA-256 对应微软官网校验值为 `cd573df724862300895d0f5d0836e663756d22cc4e964c752efdc05b4fc09e8b` 的原始 ISO。安装获取约 7.3 GiB 的 install.wim，维护只取其中约 777 MiB 的独立 WinRE 及引导文件。索引更换镜像、链接失效或服务器不支持 Range 时无法开始，需重试或使用匹配版本。实际包内没有微软镜像。
+
+本地构建沿用下文打包流程，另设 `MINGW_INCLUDE` 供 ARM64 绑定工具编译，并在工作目录的 `private/media/ubuntu.squashfs` 放置经核对的 Ubuntu v1.0.2 根文件系统，提取与安装器内核匹配的 ntfs3 模块。公开包不读取个人 Windows 介质。Ubuntu 布局从 mainline 的 v1.0.2 Release 取回三段根文件系统，在平板本机生成启动文件。
+
 ## 用 v1.3.1 准备 Windows 安装介质
 
 此版本面向 OPD2413 开发者。正式安装会清空 Android 用户数据和已有的其他系统。512 GB 机型已通过分步修复进入 Windows 桌面，整合后的全新安装流程仍需实机验证。只查看分区预览时，请停在确认页。

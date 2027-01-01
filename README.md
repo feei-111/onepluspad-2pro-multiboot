@@ -3,7 +3,7 @@
 
 **[Windows 部署说明](docs/WINDOWS.md) · [v1.3.1 正式版附件](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.1) · [WoA 源码](https://github.com/feei-111/onepluspad-2pro-woa/tree/4f6c76a52e9beab268855ee7de7d368e563ae2a5)**
 
-基于 yzddmr6 的 macOS 移植，为 OPD2413 增加 Windows、Android + Windows、Android + macOS + Windows 和 Android + Ubuntu + Windows 四种布局。Windows 初装需在电脑绑定自备 ARM64 镜像并用 USB 直连。全新安装会清空现有用户数据。T200 已在真机分步验证 Windows 桌面、Adreno 830、触控、Wi-Fi、蓝牙和外放。全新安装请用 v1.3.1 源码重新生成并绑定介质。
+基于 yzddmr6 的 macOS 移植，为 OPD2413 增加 Windows、Android + Windows、Android + macOS + Windows 和 Android + Ubuntu + Windows 四种布局。开发版安装器可以联网安装 Windows、续传下载、单独重装 Windows、修复引导或更新驱动。全新安装会清空现有用户数据。T200 已在真机分步验证 Windows 桌面、Adreno 830、触控、Wi-Fi、蓝牙和外放。已发布的 v1.3.1 初装仍需绑定介质和 USB 直连。
 
 根目录的 Git 子模块 `woa/` 固定了 Windows 驱动和 T200 配件的源码版本。在已有克隆中运行 `git submodule update --init -- woa` 即可获取。平板在线更新无需克隆源码。
 
