@@ -2811,6 +2811,35 @@ class SelfUpdate(InstalledTablet):
             if transport is None:
                 self.assertEqual(url, own['url'])
 
+    def test_network_windows_self_image_uses_mirrors_and_validates_the_running_build(self):
+        app = mock.Mock(spec=tablet.TabletInstaller)
+        url = 'https://github.com/o/r/releases/download/v1.2.0/installer.img'
+        app.own_env.return_value = (dict(channel=tablet.woa.CHANNEL, version='1.2.0', url=url), 'unused')
+        app.path.return_value = self.dir / 'no-initrd'
+        app.work = self.dir
+        app.fb = mock.Mock()
+        app.fb.variable.return_value = '0x3'
+        app.media = setup.windows_deploy.Online('android-windows')
+        app.channel = mock.Mock()
+        app.unpack_env.return_value = self.dir / 'installer-env'
+        app.channel.run.side_effect = [RuntimeError('wrong initrd digest'), '']
+
+        def fetch(asset, image, check):
+            self.assertEqual(asset, url)
+            image.write_bytes(b'bad-size')
+            with self.assertRaisesRegex(ValueError, 'size'):
+                check(image)
+            image.write_bytes(b'img')
+            with self.assertRaisesRegex(RuntimeError, 'initrd'):
+                check(image)
+            check(image)
+        app.fetch_before_write.side_effect = fetch
+        tablet.TabletInstaller.stage_environment(app, {})
+        app.unpack_env.assert_called_with(self.dir / 'installer.img', '1.2.0', own=True)
+        self.assertEqual(app.channel.run.call_args_list,
+                         [mock.call('erhai-self-image ' + tablet.quote(app.unpack_env.return_value))]*2)
+        self.assertEqual(app.staged_env, app.unpack_env.return_value)
+
     def test_default_release_endpoints_use_the_multiboot_fork(self):
         repo = 'feei-111/onepluspad-2pro-multiboot'
         self.assertEqual(tablet.PREBUILT['DEFAULT_RELEASE_BASE'], f'https://github.com/{repo}/releases/download')
@@ -3013,6 +3042,8 @@ class SelfUpdate(InstalledTablet):
             with mock.patch.object(setup.windows_deploy.Online, 'check_source'):
                 page = self.press(server, action='mode', value=mode)
             self.assertEqual(page['screen'], 'confirm')
+            self.assertEqual(page['relays'], [] if mode == 'repair-windows' else
+                             ['gh-proxy.com', 'ghproxy.net', 'gh-proxy.org'])
             self.assertEqual(page['erase'], ['windows_data'] if mode == 'reinstall-windows' else [])
             self.assertIn('macos_data', page['keep'])
             self.assertIn('android_data', page['keep'])
@@ -3034,14 +3065,16 @@ class SelfUpdate(InstalledTablet):
         with mock.patch.object(setup.windows_deploy.Online, 'check_source'):
             confirm = self.press(server, action='mode', value='drivers-touch')
         self.assertEqual((confirm['mode'], confirm['erase']), ('drivers-touch', []))
+        self.assertEqual(confirm['relays'], ['gh-proxy.com', 'ghproxy.net', 'gh-proxy.org'])
         self.assertEqual(server.windows_media.package, package)
         self.assertFalse(t.events)
         with mock.patch.object(setup.windows_deploy.Online, 'check') as check, \
                 mock.patch.object(setup.windows_deploy.Online, 'apply') as apply:
-            self.press(server, action='confirm')
+            self.press(server, action='confirm', source='ghproxy.net', relays=True)
             server.worker.join(10)
         self.assertEqual(self.sent[-1]['screen'], 'done', self.sent[-1])
-        check.assert_called_once_with(server.probe.table, server.installer.work, server)
+        self.assertEqual(server.installer.first_relay, 'https://ghproxy.net/')
+        check.assert_called_once_with(server.probe.table, server.installer)
         apply.assert_called_once_with(server.installer, server.probe.table)
         self.assertEqual(t.events, [('next-boot', 'menu')])
 

@@ -622,7 +622,7 @@ class Server(tablet.Events):
 
     def relays(self):
         """The relays of GitHub's files to offer, by the name shown."""
-        if self.mode in ('restore-android', 'resize', *windows_source.MAINTENANCE):
+        if self.mode in ('restore-android', 'resize', 'repair-windows'):
             return {}
         return {urllib.parse.urlsplit(relay).netloc: relay for relay in self.probe.assembly()['RELAYS']}
 

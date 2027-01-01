@@ -24,6 +24,11 @@ FILENAME = 'Windows11_Client_arm64_zh-cn_26300_9457.iso'
 DRIVER_REPO = 'feei-111/onepluspad-2pro-woa'
 STANDARD = 'Erhai-WoA-Drivers-Standard-1226-1942.zip'
 STANDARD_SHA = 'fc85b90c9026b5240cfd953a800f5dec606b0e31e0d0790a349d9447da41fcb4'
+# The same stable assets shipped with the installer release. The catalog can be
+# unreachable even on networks where a user-selected GitHub mirror works.
+PINNED_TAG = 'v1.2.0'
+T200 = 'T200-Drivers-ARM64-GPU215-Touch209.zip'
+T200_SHA = 'ea8ec1b08f12172b8071eb630ee5a8544ef7e605a817883ec2ae4fa08213ab6a'
 DRIVERS = ('drivers-standard', 'drivers-gpu', 'drivers-touch')
 SERVICE = ('repair-windows', *DRIVERS)
 MAINTENANCE = ('reinstall-windows', *SERVICE)
@@ -126,15 +131,29 @@ def driver_catalog(pending=None):
     need(pending is None or re.fullmatch(stable, pending), 'Invalid WoA release tag')
     target = 'tags/' + pending if pending else 'latest'
     url = f'https://api.github.com/repos/{DRIVER_REPO}/releases/{target}'
-    with urllib.request.urlopen(url, timeout=20) as response:
-        release = json.loads(response.read(1 << 20))
-    tag = release['tag_name']
-    need(not release['draft'] and not release['prerelease'] and re.fullmatch(stable, tag) and
-         (not pending or tag == pending),
-         'Invalid WoA release')
+    try:
+        with urllib.request.urlopen(url, timeout=20) as response:
+            release = json.loads(response.read(1 << 20))
+    except (OSError, http.client.HTTPException) as error:
+        if pending not in (None, PINNED_TAG) or isinstance(error, urllib.error.HTTPError) and error.code < 500:
+            raise
+        print(f'WoA release API unavailable. Using the pinned {PINNED_TAG} catalog.', flush=True)
+        tag = PINNED_TAG
+        assets = ((STANDARD, STANDARD_SHA), (T200, T200_SHA))
+    else:
+        tag = release['tag_name']
+        need(not release['draft'] and not release['prerelease'] and re.fullmatch(stable, tag) and
+             (not pending or tag == pending), 'Invalid WoA release')
+        assets = []
+        for asset in release['assets']:
+            name = asset['name']
+            if not name.startswith(('T200-Drivers-ARM64-', 'Erhai-WoA-Drivers-Standard-')):
+                continue
+            need(asset['browser_download_url'] == driver_url(tag, name) and asset['state'] == 'uploaded' and
+                 re.fullmatch(r'sha256:[a-f0-9]{64}', asset.get('digest') or ''), 'Unverified WoA driver release')
+            assets.append((name, asset['digest'][7:]))
     packages = {}
-    for asset in release['assets']:
-        name = asset['name']
+    for name, digest in assets:
         t200 = re.fullmatch(r'T200-Drivers-ARM64-GPU([0-9]+)-Touch([0-9]+)[.]zip', name)
         if t200:
             options = zip(DRIVERS[1:], t200.groups())
@@ -143,21 +162,20 @@ def driver_catalog(pending=None):
         else:
             continue
         url = driver_url(tag, name)
-        need(asset['browser_download_url'] == url and asset['state'] == 'uploaded' and
-             re.fullmatch(r'sha256:[a-f0-9]{64}', asset.get('digest') or ''), 'Unverified WoA driver release')
         for mode, version in options:
             need(mode not in packages, 'Ambiguous driver selection')
-            packages[mode] = dict(tag=tag, version=version, url=url, sha=asset['digest'][7:])
+            packages[mode] = dict(tag=tag, version=version, url=url, sha=digest)
     need(packages, 'No compatible ARM64 drivers in this WoA release')
     return packages
 
 
-def fetch_zip(folder, package, activity=None):
+def fetch_zip(folder, package, app):
     dest = folder / 'drivers.zip'
-    with urllib.request.urlopen(package['url'], timeout=90) as src, dest.open('wb') as out:
-        for data in blocks(src, int(src.headers["Content-Length"]), activity):
-            out.write(data)
-    need(woa.sha(dest) == package['sha'], 'Windows driver checksum mismatch')
+
+    def check(part):
+        need(woa.sha(part) == package['sha'], 'Windows driver checksum mismatch')
+
+    app.fetch_before_write(package['url'], dest, check)
     return dest
 
 
@@ -189,12 +207,10 @@ def extract_drivers(archive, folder, mode, version=None):
     return versions
 
 
-def check_source(source, mode, package):
+def check_source(source):
+    # GitHub selection happens after this page. Verify the driver ZIP before erasing anything.
     try:
         source.ms = Microsoft(getattr(source, 'activity', None))
         source.loader = source.ms.member('loader')
-        if mode != 'repair-windows':
-            with urllib.request.urlopen(urllib.request.Request(package['url'], method='HEAD'), timeout=20) as stream:
-                need(stream.status == 200, 'Driver ZIP unavailable')
     except (OSError, ValueError, ET.ParseError, http.client.HTTPException) as error:
         raise woa.MediaError('online', str(error)) from error

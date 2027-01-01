@@ -199,12 +199,12 @@ class Online:
         self.layout = layout
         self.mode = mode
         need(mode not in source.DRIVERS or package, 'Select a WoA package first')
-        self.package = package or dict(url=source.driver_url('v1.2.0', source.STANDARD), sha=source.STANDARD_SHA)
+        self.package = package or dict(url=source.driver_url(source.PINNED_TAG, source.STANDARD), sha=source.STANDARD_SHA)
 
     def check_source(self):
-        source.check_source(self, self.mode, self.package)
+        source.check_source(self)
 
-    def check(self, table, work, events):
+    def check(self, table, app):
         need(self.layout in WINDOWS_LAYOUTS and woa.windows_kind(validate(table), 'android' in ALL_SYSTEMS[self.layout])
              == self.layout, 'Wrong Windows target layout')
         self.bound = woa.ticket(table)
@@ -212,15 +212,15 @@ class Online:
             subprocess.run(['insmod', '/lib/modules/ntfs3.ko'], check=True)
         if not hasattr(self, 'ms'):
             self.check_source()
-        self.ms.activity = lambda n: events.transferred('check', 0, None)
+        self.ms.activity = lambda n: app.events.transferred('check', 0, None)
         self.sdi = self.ms.member('sdi')
         self.efi = self.ms.member('efi')
         need((woa.ROOT / 'bind.exe').is_file(), 'Missing bind.exe')
-        self.folder = work / 'winpe'
+        self.folder = app.work / 'winpe'
         self.folder.mkdir(exist_ok=True)
         self.versions = []
         if self.mode != 'repair-windows':
-            zip_path = source.fetch_zip(self.folder, self.package, self.ms.activity)
+            zip_path = source.fetch_zip(self.folder, self.package, app)
             self.versions = source.extract_drivers(zip_path, self.folder / 'Drivers', self.mode, self.package.get('version'))
 
     def apply(self, app, table):
@@ -291,7 +291,7 @@ def maintain(app, state_path):
         if previous and not replace:
             previous.pop('staging_volume', None)
             need(previous == expected, 'Resume the pending Windows job')
-    app.media.check(app.table, app.work, app.events)
+    app.media.check(app.table, app)
     if replace:
         # A separately confirmed repair or reinstall can supersede a failed service operation on this same disk.
         app.unchanged(app.table)

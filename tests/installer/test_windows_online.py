@@ -88,6 +88,64 @@ class Online(unittest.TestCase):
                 self.ms.download('wim', dest, lambda *_: None)
             self.assertEqual(dest.read_bytes(), data[:4])
 
+    def test_check_media_does_not_require_direct_github_before_mirror_selection(self):
+        media = deploy.Online('android-macos-windows', 'reinstall-windows')
+        with mock.patch.object(source, 'Microsoft') as microsoft, \
+                mock.patch.object(source.urllib.request, 'urlopen', side_effect=AssertionError('early GitHub request')):
+            media.check_source()
+        microsoft.return_value.member.assert_called_once_with('loader')
+
+    def test_offline_catalog_keeps_the_pinned_driver_channel_and_never_trusts_a_broken_response(self):
+        with mock.patch.object(source.urllib.request, 'urlopen', side_effect=TimeoutError):
+            packages = source.driver_catalog()
+            self.assertEqual(packages['drivers-standard']['sha'], source.STANDARD_SHA)
+            self.assertEqual(packages['drivers-touch']['tag'], 'v1.2.0')
+            self.assertEqual(packages, source.driver_catalog('v1.2.0'))
+            with self.assertRaises(TimeoutError):
+                source.driver_catalog('v1.3.0')
+        with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(b'not a release')):
+            with self.assertRaises(ValueError):
+                source.driver_catalog()
+
+    def test_windows_driver_uses_the_selected_zip_route_and_checks_each_source(self):
+        import tablet
+        app = object.__new__(tablet.TabletInstaller)
+        app.events = mock.Mock()
+        app.routes = None
+        app.relays = ('https://relay.example/',)
+        app.first_relay = app.relays[0]
+        app.assembly_module = None
+        module = app.assembly()
+        url = source.driver_url('v1.2.0', source.STANDARD)
+        good = b'driver contents'
+        package = dict(url=url, sha=digest(good))
+        attempts = []
+
+        def transfer(link, destination, progress, check, tries, timeout):
+            attempts.append(link)
+            destination = Path(destination)
+            part = destination.with_suffix('.part')
+            part.write_bytes(good if link == url else b'bad')
+            check(part)
+            part.replace(destination)
+            return destination
+
+        routes = mock.Mock(return_value=[app.first_relay])
+        app.assembly_module = dict(module, routes=routes)
+        with mock.patch.dict(module['download'].__globals__, _download=transfer):
+            dest = source.fetch_zip(self.root, package, app)
+            self.assertEqual(dest.read_bytes(), good)
+            routes.assert_called_once_with(url, app.relays, app.first_relay)
+            self.assertEqual(attempts, [app.first_relay + url, url])
+            self.assertIsNone(app.routes)  # No cross-repository reuse for macOS.
+            app.relays = ()
+            attempts.clear()
+            source.fetch_zip(self.root, package, app)
+            self.assertEqual(attempts, [url])
+            routes.assert_called_once()
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                source.fetch_zip(self.root, dict(package, sha='0'*64), app)
+
     def test_driver_versions_and_filter(self):
         name = 'T200-Drivers-ARM64-GPU215-Touch209.zip'
         path = self.root / name
@@ -100,6 +158,10 @@ class Online(unittest.TestCase):
         with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(json.dumps(release).encode())):
             options = source.driver_catalog()
         self.assertEqual(set(options), {'drivers-gpu', 'drivers-touch'})
+        bad = dict(release, assets=[dict(item, digest=None)])
+        with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(json.dumps(bad).encode())):
+            with self.assertRaisesRegex(ValueError, 'Unverified'):
+                source.driver_catalog()
         with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(json.dumps(release).encode())) as fetch:
             self.assertEqual(source.driver_catalog('v1.2.0'), options)
             self.assertTrue(fetch.call_args.args[0].endswith('/releases/tags/v1.2.0'))

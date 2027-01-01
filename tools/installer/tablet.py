@@ -619,20 +619,26 @@ class TabletInstaller(main.Installer):
             self.channel.run(f'erhai-self-image {quote(staged)}')
         if not staged.exists():
             image = self.work / 'installer.img'
-            opener = None if isinstance(self.media, windows_deploy.Online) else media_usb.opener()
-            # A companion serving private installation media also has this exact installer.
-            # The public URL is versioned. The USB protocol uses a flat file namespace.
-            url = own['url']
-            if self.media and not isinstance(self.media, windows_deploy.Online):
-                url = self.media.base + '/installer.img'
-            elif isinstance(opener, media_usb.Opener) and not self.media:
-                url = urllib.parse.urljoin(url, '/installer.img')
-            fetch = opener.open if opener else urllib.request.urlopen
-            with fetch(url, timeout=60) as remote, image.open('wb') as local:
-                need(int(remote.headers['Content-Length']) == int(self.fb.variable('partition-size:boot_a'), 16),
-                     'Incorrect multiboot installer image size')
-                shutil.copyfileobj(remote, local, 4 << 20)
-            self.channel.run(f'erhai-self-image {quote(staged)} --from {quote(image)}')
+            size = int(self.fb.variable('partition-size:boot_a'), 16)
+            if isinstance(self.media, windows_deploy.Online):
+                def check(part):
+                    nonlocal staged
+                    need(part.stat().st_size == size, 'Incorrect multiboot installer image size')
+                    staged = self.unpack_env(part, own['version'], own=True)
+                    self.channel.run(f'erhai-self-image {quote(staged)}')
+
+                self.fetch_before_write(own['url'], image, check)
+            else:
+                opener = media_usb.opener()
+                url = own['url']
+                if self.media:
+                    url = self.media.base + '/installer.img'
+                elif isinstance(opener, media_usb.Opener):
+                    url = urllib.parse.urljoin(url, '/installer.img')
+                with opener.open(url, timeout=60) as remote, image.open('wb') as local:
+                    need(int(remote.headers['Content-Length']) == size, 'Incorrect multiboot installer image size')
+                    shutil.copyfileobj(remote, local, 4 << 20)
+                self.channel.run(f'erhai-self-image {quote(staged)} --from {quote(image)}')
             image.unlink()
         self.staged_env = staged
 
@@ -650,10 +656,22 @@ class TabletInstaller(main.Installer):
             need(woa.sha(target) == want[name], 'Incorrect companion file ' + name)
         self.local_prebuilt = cache
 
-    def routed(self, url):
-        """The sources of URL, a file of a release, in the order to ask them, which is measured once."""
+    def fetch_before_write(self, url, destination, check):
+        """Probe this actual release asset, independently of the macOS release route cache."""
+        module = self.assembly()
+        progress = module['Progress'](self.events.transferred, 'check', 0)
+        module['download'](self.routed(url, probe_file=True), destination, progress, check)
+
+    def routed(self, url, *, probe_file=False):
+        """Probe a single asset or use the shared ranking for the macOS release."""
         if not self.relays or not url.startswith('https://github.com/'):
             return url
+        if probe_file:
+            prefixes = self.assembly()['routes'](url, self.relays, self.first_relay)
+            # A mirror can answer a range probe and still return a damaged archive.
+            if '' not in prefixes:
+                prefixes = [*prefixes, '']
+            return [prefix + url for prefix in prefixes]
         if self.routes is None:
             image = (self.target_release or {}).get('image_url') or self.own_env()[0]['url']
             self.routes = self.assembly()['routes'](image, self.relays, self.first_relay)
@@ -903,7 +921,7 @@ class TabletInstaller(main.Installer):
             need(self.media.mode == 'install' and self.media.layout == self.args.layout, 'Windows selection changed')
         if deploy:
             if online:
-                self.media.check(new, self.work, self.events)
+                self.media.check(new, self)
             else:
                 self.media.check(new)
             if 'android' in LAYOUT_SYSTEMS[self.args.layout] and not resumed:
