@@ -3,6 +3,14 @@
 
 [中文](CHANGELOG.md)
 
+## 1.3.1
+
+2027-01-02
+
+Fix the missing Windows choice in the installer's Default system list when only the installer was updated. The existing boot menu can still report Windows at bit 6. The picker now recognizes both menu versions and shows the saved default. The older Windows boot chain still returns to the menu after an installer update.
+
+If you have only updated the installer to v1.3.0, use Check for update to install v1.3.1, then reopen Install and update. Reinstalling Windows or changing partitions is unnecessary. The WoA drivers and T200 tools are unchanged.
+
 ## 1.3.0
 
 2027-01-01

@@ -65,7 +65,7 @@ If `fastboot devices` prints nothing, or the tablet is in fastboot but the compu
 
 ### Starting the installer
 
-Download the asset `installer.img` of this repository's [v1.3.0 release](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.0). With the tablet in fastboot and connected, run:
+Download the asset `installer.img` of this repository's [v1.3.1 release](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.1). With the tablet in fastboot and connected, run:
 
 ```sh
 fastboot -s SERIAL boot installer.img

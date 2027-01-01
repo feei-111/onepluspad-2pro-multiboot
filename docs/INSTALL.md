@@ -65,7 +65,7 @@ fastboot -s SERIAL getvar unlocked 2>&1
 
 ### 启动安装环境
 
-从本仓[v1.3.0 正式版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.0) 下载附件 `installer.img`，平板停在 fastboot、连上电脑后运行：
+从本仓[v1.3.1 正式版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.1) 下载附件 `installer.img`，平板停在 fastboot、连上电脑后运行：
 
 ```sh
 fastboot -s SERIAL boot installer.img
