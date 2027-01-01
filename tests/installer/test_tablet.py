@@ -3017,16 +3017,53 @@ class SelfUpdate(InstalledTablet):
                 self.assertEqual(self.sent[-1]['note'], 'menu' if target == 'menu' else None)
                 self.assertEqual(self.sent[-1]['reboot_in'], 0 if target == 'menu' else setup.REBOOT_SECONDS)
 
-    def test_windows_has_its_own_boot_bit_and_cannot_donate_space(self):
-        for target in (6, 7):
-            t = self.boot_tablet(6 | (1 << target), 'android-macos-windows')
-            server = self.server(None, t=t)
-            self.assertNotIn('resize', self.sent[-1]['modes'])
-            self.assertEqual('windows' in self.sent[-1]['installed']['boot']['systems'], target == 7)
-            self.assertIsNone(server.probe.can_give('android-macos-windows'))
-            with self.assertRaises(ValueError):
-                tablet.give_to_macos(t.table, android_gib=16)
-            self.assertEqual(t.events, [])
+    def test_default_picker_accepts_both_windows_inventories_without_enabling_resize(self):
+        for mask in (0x46, 0x86):
+            with self.subTest(mask=mask):
+                t = self.boot_tablet(mask, 'android-macos-windows')
+                menu = t.root / 'espfs' / f'sda{t.table.part("macos_esp").number}' / main.MENU
+                menu.write_text(main.menu_config.set_default_system(menu.read_text(), 'windows'))
+                before = t.esp()
+                server = self.server(None, t=t)
+                self.assertNotIn('resize', self.sent[-1]['modes'])
+                self.assertEqual(self.sent[-1]['installed']['boot'],
+                                 dict(systems=['macos', 'windows', 'android'], default='windows'))
+                self.assertIsNone(server.probe.can_give('android-macos-windows'))
+                with self.assertRaises(ValueError):
+                    tablet.give_to_macos(t.table, android_gib=16)
+                self.assertEqual(t.esp(), before)
+                self.assertEqual(t.events, [])
+
+    def test_windows_partition_alone_does_not_make_a_boot_choice(self):
+        for raw in (None, b'\x46', b'\0\0\0\x06'):
+            with self.subTest(raw=raw):
+                t = self.boot_tablet(0x46, 'android-macos-windows')
+                inventory = t.root / 'proc/device-tree/chosen/erhai,installed-os'
+                if raw is None:
+                    inventory.unlink()
+                else:
+                    inventory.write_bytes(raw)
+                before = t.esp()
+                server = self.server(None, t=t)
+                boot = self.sent[-1]['installed']['boot']
+                self.assertNotIn('windows', (boot or {}).get('systems', []))
+                self.press(server, action='default_system', value='windows')
+                self.assertEqual(t.esp(), before)
+                self.assertFalse(t.checked)
+
+    def test_windows_dual_boot_picker_saves_the_selected_default(self):
+        for mask in (0x42, 0x82):
+            with self.subTest(mask=mask):
+                t = self.boot_tablet(mask, 'android-windows')
+                before = t.esp()
+                server = self.server(None, t=t)
+                self.assertEqual(self.sent[-1]['installed']['boot'], dict(systems=['windows', 'android'], default='windows'))
+                shown = self.press(server, action='default_system', value='android')
+                self.assertEqual(shown['installed']['boot']['default'], 'android')
+                shown = self.press(server, action='default_system', value='windows')
+                self.assertTrue(shown['installed']['boot']['saved'])
+                self.assertEqual(shown['installed']['boot']['default'], 'windows')
+                self.assertEqual(t.esp(), before)
 
     def test_welcome_changes_only_the_boot_default(self):
         for layout, mask, target in [('android-macos', 6, 'android'), ('android-linux-macos', 14, 'linux')]:

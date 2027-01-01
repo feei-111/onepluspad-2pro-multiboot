@@ -63,6 +63,10 @@ ENV = ('Image', 'initramfs.img', 'erhai.dtb', 'cmdline')
 # Whatever an earlier installation left in RAM-only work that a resumed one still needs, kept beside the state.
 PACK = 'sensors/erhai-sensors.pack'
 SAVED_FILES = ('identity/IDENTITY.BIN', PACK, 'kept/unixnu.toml')
+# boot/stage0/handoff.h assigns Windows bit 7. A menu still running v1.2.0 reports bit 6 in installed-os.
+# Both identify Windows in that cell, but only bit 7 confirms support for the separate update request.
+WINDOWS_BIT = 1 << 7
+OS_BITS = {'android': 1 << 1, 'macos': 1 << 2, 'linux': 1 << 3, 'windows': (1 << 6) | WINDOWS_BIT}
 MIN_BATTERY = 30
 MODES = ('update', 'reinstall-macos', 'install', 'restore-android', 'update-installer', 'resize')
 PREBUILT = runpy.run_path(str(REPO / 'tools/build-support/prebuilt.py'))
@@ -361,20 +365,17 @@ class TabletInstaller(main.Installer):
         except RuntimeError:
             return {}
 
-    def bootable_systems(self):
-        # The menu checks boot files too: a Linux partition alone can still be empty.
-        # boot/stage0/handoff.h: STAGE0_OS_* bits in a big-endian FDT cell.
-        bits = {'android': 1 << 1, 'macos': 1 << 2, 'linux': 1 << 3, 'windows': 1 << 7}
+    def installed_os_mask(self):
+        """The boot menu's big-endian FDT cell. Partitions alone do not prove an OS is bootable."""
         try:
             raw = self.path('/proc/device-tree/chosen/erhai,installed-os').read_bytes()
         except OSError:
-            return set()
-        mask = int.from_bytes(raw, 'big') if len(raw) == 4 else 0
-        return {system for system, bit in bits.items() if mask & bit}
+            return 0
+        return int.from_bytes(raw, 'big') if len(raw) == 4 else 0
 
     def boot_choices(self, esp, systems):
-        bootable = self.bootable_systems()
-        choices = [s for s in esp.get('systems', ()) if s in systems and s in bootable]
+        mask = self.installed_os_mask()
+        choices = [s for s in esp.get('systems', ()) if s in systems and mask & OS_BITS[s]]
         if len(choices) > 1:
             # BootHandoff.h: boot_filter_installed_indices selects the first remaining entry.
             return dict(systems=choices, default=esp['default'] if esp['default'] in choices else choices[0])
@@ -740,7 +741,8 @@ class TabletInstaller(main.Installer):
             else:
                 self.download_env(root, release['version'], release['image_url'], release['sha256'])
         # An ESP-only update leaves Stage 0 in place. Only the menu with Windows at bit 7 uses request 6 for updates.
-        self.args.next_boot = 'menu' if 'windows' in self.existing and 'windows' not in self.bootable_systems() else 'update'
+        needs_menu = 'windows' in self.existing and not (self.installed_os_mask() & WINDOWS_BIT)
+        self.args.next_boot = 'menu' if needs_menu else 'update'
         self.channel.run('installer-device set-next-boot ' + self.args.next_boot)
         print(f'Installer environment updated to {release["version"]}.', flush=True)
 
