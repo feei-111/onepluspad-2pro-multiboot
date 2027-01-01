@@ -293,7 +293,11 @@ def check_ntfs(sector, part):
 
 
 def check_environment(staged, version):
-    words = (staged / 'cmdline').read_text().split()
+    check_cmdline((staged / 'cmdline').read_text(), version)
+
+
+def check_cmdline(cmdline, version):
+    words = cmdline.split()
     need('erhai.multiboot=' + CHANNEL in words and 'erhai.release=' + version in words,
          'This installer lacks the matching Windows support. The boot menu was not changed.')
 

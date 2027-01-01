@@ -21,8 +21,8 @@ sys.path.insert(0, str(REPO / 'tools/installer'))
 import woa
 from layout import need
 
-UPSTREAM_VERSION = '1.2.0'
-UPSTREAM = 'aca074019af1d27b76d6471888e92b2f183093374707e4806c1e81ff42738b56'
+UPSTREAM_VERSION = '1.3.0'
+UPSTREAM = '511a2a276ccf4a0142a4bf9da5c127ceeb195a2dfbbee9e680f6507dfb79b74f'
 HOOK = runpy.run_path(str(REPO / 'tools/boot-hook.py'))
 BUILDER = runpy.run_path(str(REPO / 'tools/installer-build'))
 PREBUILT = runpy.run_path(str(REPO / 'tools/build-support/prebuilt.py'))
@@ -121,7 +121,8 @@ def build(work, base, feed=None):
         changed = ['bin/installer-device', 'bin/installer-server', 'opt/erhai/ui/erhai-installer-ui']
         for rel in ('tools/build-support/prebuilt.py', 'tools/installer/media_usb.py', 'tools/boot-hook.py', 'tools/installer/layout.py', 'tools/installer/main.py',
                     'tools/installer/tablet.py', 'tools/installer/setup_server.py', 'tools/installer/woa.py',
-                    'tools/installer/isc_volumes.py', 'tools/build-support/tablet.py', 'boot/menu/config.py'):
+                    'tools/installer/isc_volumes.py', 'tools/build-support/tablet.py', 'boot/menu/config.py',
+                    'boards/erhai/status-profile.json5', 'userland/update/erhai-update'):
             changed.append('opt/erhai/src/' + rel)
         additions = ['bin/ntfscat', 'bin/wimlib-imagex', 'bin/mkntfs', 'bin/unsquashfs'] + [
             'lib/aarch64-linux-gnu/' + lib for lib in
