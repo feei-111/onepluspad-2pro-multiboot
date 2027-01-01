@@ -5,7 +5,9 @@
 
 ## 1.3.0
 
-2027-01-02
+2027-01-01
+
+**T200 multiboot release.** Windows startup and macOS updates use distinct boot requests. To upgrade from v1.2.0, choose Install and update in the boot menu, update the installer, then return there to update macOS. Resizing macOS is unavailable on layouts with Windows. Install the optional WoA drivers and T200 tools separately in Windows.
 
 This release upgrades the system right on the macOS desktop, rewrites the on-screen keyboard, and adds temperature monitoring, bypass power and more space for macOS without a new installation. The graphics driver moves to TurnipMetal 1.3.0 with the Apple 7 and Metal 3 feature sets. Trackpad response, Wi-Fi reconnection and basic system operations take clearly less time.
 

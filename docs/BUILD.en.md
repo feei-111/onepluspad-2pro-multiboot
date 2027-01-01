@@ -3,7 +3,7 @@
 
 [中文](BUILD.md)
 
-> **T200 v1.2.0** supports the [tablet installer](INSTALL.en.md) and [binding Windows media](WINDOWS.md). The fork's release archives fail the source compatibility check for the desktop `tools/build bundle --prebuilt auto` workflow below. For that workflow on a layout without Windows, use the [upstream v1.2.0 guide](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.2.0/docs/BUILD.en.md) with its matching source and assets. Keep Windows layouts on the multiboot fork.
+> **T200 v1.3.0** supports the [tablet installer](INSTALL.en.md) and [binding Windows media](WINDOWS.md). The fork's release archives fail the source compatibility check for the desktop `tools/build bundle --prebuilt auto` workflow below. For that workflow on a layout without Windows, use the [upstream v1.3.0 guide](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.3.0/docs/BUILD.en.md) with its matching source and assets. Keep Windows layouts on the multiboot fork.
 
 This page is for developers: the computer route (building a bundle on a computer, installing, upgrading and recovering from it over USB), what a build needs and takes as input, the build targets and what they produce. To install on a tablet, installing on the tablet itself as in [Installation, upgrades and recovery](INSTALL.en.md) is all you need. Why the parts are designed the way they are is in [Architecture](ARCHITECTURE.en.md).
 
@@ -58,12 +58,12 @@ sudo udevadm control --reload
 ```sh
 mkdir -p ~/erhai-macos
 cd ~/erhai-macos
-git clone --recurse-submodules --branch v1.2.0 https://github.com/feei-111/onepluspad-2pro-multiboot.git
+git clone --recurse-submodules --branch v1.3.0 https://github.com/feei-111/onepluspad-2pro-multiboot.git
 cd onepluspad-2pro-multiboot
 cat VERSION
 ```
 
-Use the **v1.2.0** tag for this release. The multiboot branch is `main`. See [Windows deployment](WINDOWS.md) for private media preparation.
+Use the **v1.3.0** tag for this release. The multiboot branch is `main`. See [Windows deployment](WINDOWS.md) for private media preparation.
 
 Run every command below in the source directory. The examples on this page keep the download cache, the build output and the installation backups under `~/erhai-macos`, outside the source directory:
 
