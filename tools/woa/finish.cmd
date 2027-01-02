@@ -57,6 +57,12 @@ echo Driver store packages verified: %seen%
 if "%seen%"=="0" goto fail
 if "%task%"=="drivers" goto complete
 if not "%seen%"=="21" goto fail
+echo Disabling hibernation and Fast Startup in the new Windows installation...
+reg load HKLM\ErhaiSystem W:\Windows\System32\config\SYSTEM || goto fail
+call :disable_hibernation
+set "rc=%errorlevel%"
+reg unload HKLM\ErhaiSystem || goto fail
+if not "%rc%"=="0" goto fail
 set "dest=W:\Program Files\T200Pad"
 if not exist "%dest%" mkdir "%dest%"
 for %%F in (T200Pad.exe T200Power.exe) do (
@@ -97,6 +103,20 @@ del /f /q S:\sources\boot.wim S:\boot\boot.sdi
 echo Windows %task% completed. Choose Windows again.
 wpeutil reboot
 exit /b 0
+
+:disable_hibernation
+rem powercfg would affect WinRE. Set HibernateEnabled in the control set Windows will boot.
+set "cs="
+for /f "tokens=3" %%C in ('reg query HKLM\ErhaiSystem\Select /v Default ^| find "REG_DWORD"') do set /a "cs=%%C" >nul
+if not defined cs exit /b 1
+if %cs% lss 1 exit /b 1
+if %cs% gtr 999 exit /b 1
+set "cs=00%cs%"
+set "power=HKLM\ErhaiSystem\ControlSet%cs:~-3%\Control\Power"
+reg query "%power%" >nul || exit /b 1
+reg add "%power%" /v HibernateEnabled /t REG_DWORD /d 0 /f || exit /b 1
+for /f "tokens=2,3" %%T in ('reg query "%power%" /v HibernateEnabled') do if "%%T %%U"=="REG_DWORD 0x0" exit /b 0
+exit /b 1
 
 :install_t200
 echo Installing the T200 test certificate and enabling T200Pad at sign-in...

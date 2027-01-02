@@ -11,7 +11,11 @@ v1.4.0 采用 20261231 版 WoA UEFI 原始载荷。Windows 布局在全新安装
 
 **确认安装前请留意证书提示。** WinRE 将 T200 Local Driver Test 测试证书加入新 Windows 的本机受信任根和受信任发布者。系统也会信任该证书签署的其他代码。证书 SHA-256 为 `22e9a5d176b6e40bf427198baf5bc6393e9fb5dbc21f82d527fffd16fb777eff`。这两套驱动未经微软认证，安装器不启用测试模式。修复引导、单独更新驱动、更新安装环境或 macOS 均不导入此证书。
 
-[T200 配件 v4.2](https://github.com/feei-111/onepluspad-2pro-woa/blob/v1.4.0/T200Pad/README.md) 安装在 `C:\Program Files\T200Pad`，登录后自动启动。初次使用手写笔时，打开托盘面板，点击「启用笔型切换」。不要同时启动独立的手写笔或触控板桥接程序。T200Power.exe 仅供需要关闭休眠和快速启动时手动运行。
+[T200 配件 v4.2](https://github.com/feei-111/onepluspad-2pro-woa/blob/v1.4.0/T200Pad/README.md) 安装在 `C:\Program Files\T200Pad`，登录后自动启动。初次使用手写笔时，打开托盘面板，点击「启用笔型切换」。不要同时启动独立的手写笔或触控板桥接程序。
+
+**Windows 电源设置。** 使用当前源码生成的安装环境初装或重装 Windows 时，WinRE 会在首次启动前将新系统默认控制集的 `Control\Power\HibernateEnabled` 设为 `0` 并回读核对，关闭磁盘休眠和依赖它的快速启动。显卡按驱动默认方式加载。修复引导和更新驱动保留原有电源设置。
+
+已发布的 v1.4.0 安装环境没有这一步。已安装的系统可在管理员终端执行 `powercfg /hibernate off`，无需重装。用 `powercfg /a` 查看可用的睡眠状态，用 `powercfg /hibernate on` 重新启用休眠。
 
 ## v1.4.0 平板在线安装
 

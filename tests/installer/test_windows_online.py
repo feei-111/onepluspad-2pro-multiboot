@@ -5,7 +5,10 @@ from contextlib import nullcontext
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -208,6 +211,61 @@ class Online(unittest.TestCase):
         versions = source.extract_drivers(archive, folder / 'Drivers', 'drivers-standard')
         self.assertEqual(len(versions), 21)
         self.assertEqual(list(folder.iterdir()), [folder / 'Drivers'])
+
+    def test_winre_only_changes_power_on_install_and_reinstall(self):
+        binder = self.root / 'binder'
+        binder.touch()
+        for mode in ('install', *source.MAINTENANCE):
+            folder = self.root / mode
+            folder.mkdir()
+            if mode in ('install', 'reinstall-windows'):
+                for name in source.INSTALL_TOOLS:
+                    (folder / name).touch()
+
+            def output(command):
+                if command[1] == 'info':
+                    return b'Windows Recovery Environment (arm64)'
+                return (folder / Path(command[-2]).name).read_bytes()
+
+            with mock.patch.object(subprocess, 'run'), mock.patch.object(subprocess, 'check_output', output):
+                deploy.build_wim(folder, folder / 'boot.wim', mode, [('example.inf', '1')], binder)
+            batch = (folder / 'startnet.cmd').read_text()
+            task = batch.split('set "task=')[1].split('"')[0]
+            expected = {'install': 'install', 'reinstall-windows': 'install', 'repair-windows': 'repair'}
+            self.assertEqual(task, expected.get(mode, 'drivers'))
+            self.assertLess(batch.index('if "%task%"=="repair" goto repair'), batch.index('goto drivers'))
+            start = batch.index('if "%task%"=="drivers" goto complete')
+            end = batch.index('\n:repair')
+            install = batch[start:end]
+            self.assertIn(r'reg load HKLM\ErhaiSystem W:\Windows\System32\config\SYSTEM', install)
+            self.assertIn('call :disable_hibernation', install)
+            self.assertIn('set "rc=%errorlevel%"\nreg unload HKLM\\ErhaiSystem || goto fail\n'
+                          'if not "%rc%"=="0" goto fail', install)
+
+    @unittest.skipUnless(shutil.which('wine'), 'needs Wine to run the WinRE batch subroutine')
+    def test_hibernate_uses_default_control_set_and_refuses_a_missing_target(self):
+        batch = (deploy.ROOT / 'finish.cmd').read_text()
+        routine = batch[batch.index('\n:disable_hibernation'):].split('\n\n')[0]
+        commands = r"""@echo off
+reg add HKLM\ErhaiSystem\Select /v Current /t REG_DWORD /d 1 /f || exit /b 1
+reg add HKLM\ErhaiSystem\Select /v Default /t REG_DWORD /d 2 /f || exit /b 1
+set "old=HKLM\ErhaiSystem\ControlSet001\Control\Power"
+set "new=HKLM\ErhaiSystem\ControlSet002\Control\Power"
+reg add "%old%" /v HibernateEnabled /t REG_DWORD /d 1 /f || exit /b 1
+call :disable_hibernation
+if not errorlevel 1 exit /b 2
+reg add "%new%" /f || exit /b 1
+call :disable_hibernation || exit /b 3
+call :disable_hibernation || exit /b 4
+reg query "%new%" /v HibernateEnabled | find "0x0" || exit /b 5
+reg query "%old%" /v HibernateEnabled | find "0x1" || exit /b 6
+exit /b 0
+"""
+        (self.root / 'check.cmd').write_bytes((commands + routine + '\n').replace('\n', '\r\n').encode())
+        env = dict(os.environ, WINEPREFIX=str(self.root / 'wine'), WINEDEBUG='-all', WINEDLLOVERRIDES='mscoree,mshtml=')
+        result = subprocess.run(['wine', 'cmd', '/d', '/c', 'check.cmd'], cwd=self.root, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_maintenance_never_runs_the_clean_install_transaction(self):
         app = mock.Mock()
