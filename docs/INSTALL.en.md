@@ -65,7 +65,7 @@ If `fastboot devices` prints nothing, or the tablet is in fastboot but the compu
 
 ### Starting the installer
 
-Download the asset `installer.img` of this repository's [v1.4.0 release](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.4.0). With the tablet in fastboot and connected, run:
+Download the asset `installer.img` of this repository's [v1.4.1 release](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.4.1). With the tablet in fastboot and connected, run:
 
 ```sh
 fastboot -s SERIAL boot installer.img
@@ -172,7 +172,7 @@ On the macOS desktop:
 2. Read the note, confirm and enter an administrator's password. The window shows the progress of the download, about 150 MB; if the network goes, clicking again takes the download up where it stopped. When GitHub is slow, tick "Allow third-party mirrors of GitHub" in the confirmation.
 3. After the download the tablet restarts, installs the update by itself and returns to the macOS desktop. When the new version changes the macOS version, it asks for Wi‑Fi once after the restart. After a failure or a power cut the tablet starts its default system as usual; click "Update…" again. If the tablet returned to the desktop at once after "Update" was pressed, start the update from the boot menu once.
 
-The same in Terminal: `sudo erhai-update N && sudo boot-switch next update`, where `N` is the version, such as `1.4.0`; add `--relays` after the version to allow third-party mirrors.
+The same in Terminal: `sudo erhai-update N && sudo boot-switch next update`, where `N` is the version, such as `1.4.1`; add `--relays` after the version to allow third-party mirrors.
 
 From the boot menu:
 

@@ -23,10 +23,10 @@ CDN = 'software.download.prss.microsoft.com'
 FILENAME = 'Windows11_Client_arm64_zh-cn_26300_9457.iso'
 DRIVER_REPO = 'feei-111/onepluspad-2pro-woa'
 STANDARD = 'Erhai-WoA-Drivers-Standard-225-209.zip'
-STANDARD_SHA = 'c734675e1a8728faf2a64ecda443143be678f2af606af9dee99370415d149113'
+STANDARD_SHA = 'd27bb80f7696258c3b959787d5d08f5074130f9a60f71314954b2f8f4988dbdf'
 # The same stable assets shipped with the installer release. The catalog can be
 # unreachable even on networks where a user-selected GitHub mirror works.
-PINNED_TAG = 'v1.4.0'
+PINNED_TAG = 'v1.4.1'
 T200 = 'T200-Drivers-ARM64-GPU225-Touch209.zip'
 T200_SHA = '164d00adce707c70864d9fdca4246fa8ec08a5d3f79864553d3bf4ef2a6df352'
 INSTALL_TOOLS = ('T200Pad.exe', 'T200Power.exe', 'LocalPublisher.exe')

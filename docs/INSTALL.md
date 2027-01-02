@@ -65,7 +65,7 @@ fastboot -s SERIAL getvar unlocked 2>&1
 
 ### 启动安装环境
 
-从本仓[v1.4.0 正式版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.4.0) 下载附件 `installer.img`，平板停在 fastboot、连上电脑后运行：
+从本仓[v1.4.1 正式版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.4.1) 下载附件 `installer.img`，平板停在 fastboot、连上电脑后运行：
 
 ```sh
 fastboot -s SERIAL boot installer.img
@@ -172,7 +172,7 @@ macOS 上的文件和设置都保留。怎么更新，看平板现在的版本�
 2. 看过说明后确认，输入管理员密码。窗口里显示下载进度，一共约 150 MB；中途断网，再点一次就从断开处接着下载。GitHub 慢时，可以在确认窗口里勾选“允许第三方 GitHub 镜像加速”。
 3. 下载好以后平板重启，接着自动安装，再回到 macOS 桌面。新版本换了 macOS 版本时，重启后还要在平板上连一次 Wi‑Fi。中途失败或断电时，平板照常启动默认系统，再点一次“更新…”即可。点了更新，平板却马上又回到桌面的，从启动菜单更新一次。
 
-在“终端”里做同样的事：`sudo erhai-update N && sudo boot-switch next update`，`N` 是版本号，例如 `1.4.0`；允许第三方镜像时在版本号后面加 `--relays`。
+在“终端”里做同样的事：`sudo erhai-update N && sudo boot-switch next update`，`N` 是版本号，例如 `1.4.1`；允许第三方镜像时在版本号后面加 `--relays`。
 
 从启动菜单更新：
 

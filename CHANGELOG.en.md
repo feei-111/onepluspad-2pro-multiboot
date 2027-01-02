@@ -3,6 +3,14 @@
 
 [中文](CHANGELOG.md)
 
+## 1.4.1
+
+2027-01-03
+
+New Windows installs and reinstalls disable hibernation and Fast Startup before the first boot. The GPU driver keeps its default startup behavior. T200Pad and T200Power now explicitly target ARM64. All 21 driver packages match v1.4.0.
+
+Finish pending jobs with the original installer before upgrading. Updating the installer or macOS leaves existing Windows installations unchanged. Windows users can replace the T200 tools separately and run `powercfg /hibernate off` in an elevated terminal.
+
 ## 1.4.0
 
 2027-01-02

@@ -102,12 +102,12 @@ class Online(unittest.TestCase):
         with mock.patch.object(source.urllib.request, 'urlopen', side_effect=TimeoutError):
             packages = source.driver_catalog()
             self.assertEqual(packages['drivers-standard']['sha'], source.STANDARD_SHA)
-            self.assertEqual(packages['drivers-touch']['tag'], 'v1.4.0')
+            self.assertEqual(packages['drivers-touch']['tag'], 'v1.4.1')
             self.assertEqual(packages['drivers-touch']['version'], '209')
             self.assertEqual(packages['drivers-gpu']['version'], '225')
-            self.assertEqual(packages, source.driver_catalog('v1.4.0'))
+            self.assertEqual(packages, source.driver_catalog('v1.4.1'))
             with self.assertRaises(TimeoutError):
-                source.driver_catalog('v1.3.0')
+                source.driver_catalog('v1.4.0')
         with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(b'not a release')):
             with self.assertRaises(ValueError):
                 source.driver_catalog()
@@ -194,7 +194,7 @@ class Online(unittest.TestCase):
 
         for mode in ('install', 'reinstall-windows'):
             media = deploy.Online('android-windows', mode)
-            self.assertEqual(media.package['url'], source.driver_url('v1.4.0', 'Erhai-WoA-Drivers-Standard-225-209.zip'))
+            self.assertEqual(media.package['url'], source.driver_url('v1.4.1', 'Erhai-WoA-Drivers-Standard-225-209.zip'))
             self.assertEqual(media.package['sha'], source.STANDARD_SHA)
             bundle()
             folder = self.root / mode
