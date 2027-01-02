@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 # 一加平板 2 Pro 多系统 · T200
 
-**[Windows 部署说明](docs/WINDOWS.md) · [v1.3.1 正式版附件](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.1) · [WoA 源码](https://github.com/feei-111/onepluspad-2pro-woa/tree/4f6c76a52e9beab268855ee7de7d368e563ae2a5)**
+**[Windows 部署说明](docs/WINDOWS.md) · [v1.4.0 正式版附件](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.4.0) · [WoA 源码](https://github.com/feei-111/onepluspad-2pro-woa/tree/5dcf0975a90e9ed052baf9946e29afed0f32edf1)**
 
-基于 yzddmr6 的 macOS 移植，为 OPD2413 增加 Windows、Android + Windows、Android + macOS + Windows 和 Android + Ubuntu + Windows 四种布局。开发版安装器可以联网安装 Windows、续传下载、单独重装 Windows、修复引导或更新驱动。全新安装会清空现有用户数据。T200 已在真机分步验证 Windows 桌面、Adreno 830、触控、Wi-Fi、蓝牙和外放。已发布的 v1.3.1 初装仍需绑定介质和 USB 直连。
+基于 yzddmr6 的 macOS 移植，为 OPD2413 增加 Windows、Android + Windows、Android + macOS + Windows 和 Android + Ubuntu + Windows 四种布局。v1.4.0 安装器可以联网安装 Windows、续传下载、单独重装 Windows、修复引导或更新驱动。全新安装会清空现有用户数据。T200 已在真机分步验证 Windows 桌面、Adreno 830、触控、Wi-Fi、蓝牙和外放。首次安装与重装 Windows 默认部署 .225 显卡、.209 触控和 T200 配件，并将测试证书加入新系统本机的受信任根和受信任发布者。
 
 根目录的 Git 子模块 `woa/` 固定了 Windows 驱动和 T200 配件的源码版本。在已有克隆中运行 `git submodule update --init -- woa` 即可获取。平板在线更新无需克隆源码。
 
@@ -165,7 +165,7 @@
 - 一台装有 Google [Platform-Tools](https://developer.android.com/tools/releases/platform-tools)（`fastboot`）的电脑，Windows、macOS 或 Linux 均可，无需 Linux 主机；一根 USB-C 数据线
 - 可以上网的 Wi‑Fi：平板从 Apple 服务器下载约 13 GiB 系统文件
 - 充电器；电量低于 30% 且未接充电器时不能开始，完整要求见[准备](docs/INSTALL.md#准备)
-- 本仓库[v1.3.1 正式版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.3.1) 的附件 `installer.img`
+- 本仓库[v1.4.0 正式版](https://github.com/feei-111/onepluspad-2pro-multiboot/releases/tag/v1.4.0) 的附件 `installer.img`
 
 > 安装将**清除平板上的全部数据**（Android、Linux、macOS），请提前备份。[在平板上更新](docs/INSTALL.md#升级)保留 macOS 上的文件和设置。
 
@@ -193,7 +193,7 @@
 
 ### 让 AI 助手引导安装或升级
 
-请让助手先阅读本版本的[多系统部署说明](docs/WINDOWS.md)和[平板安装说明](docs/INSTALL.md)，配套使用 v1.3.1 源码与附件。如果布局不含 Windows，且需要原项目的电脑端 macOS 构建流程，请使用[上游指南和相同标签的配套文件](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.3.0/docs/AGENT-INSTALL.md)。
+请让助手先阅读本版本的[多系统部署说明](docs/WINDOWS.md)和[平板安装说明](docs/INSTALL.md)，配套使用 v1.4.0 源码与附件。如果布局不含 Windows，且需要原项目的电脑端 macOS 构建流程，请使用[上游指南和相同标签的配套文件](https://github.com/yzddmr6/onepluspad-2pro-macos/blob/v1.3.0/docs/AGENT-INSTALL.md)。
 
 ## 文章
 

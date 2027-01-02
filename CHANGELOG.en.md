@@ -3,6 +3,16 @@
 
 [中文](CHANGELOG.md)
 
+## 1.4.0
+
+2027-01-02
+
+Install Windows online, resume downloads, select GitHub mirrors, reinstall Windows alone, repair boot files or stage drivers separately. ESP space checks reuse identical files and count temporary copies during replacement.
+
+New Windows installs and reinstalls deploy GPU .225 and touch .209 with full diagnostics. Confirmation authorizes adding T200 Local Driver Test to the new system’s Trusted Roots and Trusted Publishers. T200Pad 4.2 starts at sign-in. Run the power tool manually if needed.
+
+To upgrade, check for updates from Install and update. Updating the installer or macOS leaves Windows alone. Earlier .225 builds experienced intermittent boot freezes. First boot with this build has yet to be tested on hardware.
+
 ## 1.3.1
 
 2027-01-02
