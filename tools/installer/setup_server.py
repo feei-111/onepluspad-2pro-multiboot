@@ -617,6 +617,7 @@ class Server(tablet.Events):
         progress = self.new_progress()
         seconds = sum(progress.total[n] / nominal_rate(n) for n in progress.steps)
         return dict(screen='confirm', mode=self.mode, erase=erase, keep=keep, sizes=sizes, minutes=max(1, round(seconds / 60)),
+                    t200=self.mode == 'reinstall-windows' or (self.mode == 'install' and layout in tablet.WINDOWS_LAYOUTS),
                     reserved=self.reserved(layout), change=self.shown_change(), relays=list(self.relays()),
                     target_version=self.target_release['version'] if self.target_release else None)
 

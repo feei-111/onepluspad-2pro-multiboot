@@ -48,21 +48,25 @@ if not "%rc%"=="0" if not "%rc%"=="3010" goto fail
 dism %args% /Get-Drivers /Format:Table /LogPath:W:\Erhai\list.log >W:\Erhai\drivers.txt
 if not "%errorlevel%"=="0" goto fail
 set /a seen=0
-if exist X:\Windows\System32\erhai-versions.txt (
-    for /f "tokens=1,2" %%F in (X:\Windows\System32\erhai-versions.txt) do (
-        call :verify_driver %%F %%G || goto fail
-        set /a seen+=1 >nul
-    )
-) else (
-    for /r "%drivers%" %%F in (*.inf) do (
-        find /i "%%~nxF" W:\Erhai\drivers.txt >nul || goto fail
-        set /a seen+=1 >nul
-    )
+if not exist X:\Windows\System32\erhai-versions.txt goto fail
+for /f "tokens=1,2" %%F in (X:\Windows\System32\erhai-versions.txt) do (
+    call :verify_driver %%F %%G || goto fail
+    set /a seen+=1 >nul
 )
 echo Driver store packages verified: %seen%
 if "%seen%"=="0" goto fail
 if "%task%"=="drivers" goto complete
 if not "%seen%"=="21" goto fail
+set "dest=W:\Program Files\T200Pad"
+if not exist "%dest%" mkdir "%dest%"
+for %%F in (T200Pad.exe T200Power.exe) do (
+    copy /y /v X:\Windows\System32\%%F "%dest%\%%F" >nul || goto fail
+)
+reg load HKLM\T200Software W:\Windows\System32\config\SOFTWARE || goto fail
+call :install_t200
+set "rc=%errorlevel%"
+reg unload HKLM\T200Software || goto fail
+if not "%rc%"=="0" goto fail
 if not exist R:\Recovery\WindowsRE mkdir R:\Recovery\WindowsRE
 xcopy W:\Windows\System32\Recovery\Winre.wim R:\Recovery\WindowsRE\ /h /y /v
 if not "%errorlevel%"=="0" goto fail
@@ -92,6 +96,17 @@ if exist S:\EFI\erhai-installer\windows.json del /f /q S:\EFI\erhai-installer\wi
 del /f /q S:\sources\boot.wim S:\boot\boot.sdi
 echo Windows %task% completed. Choose Windows again.
 wpeutil reboot
+exit /b 0
+
+:install_t200
+echo Installing the T200 test certificate and enabling T200Pad at sign-in...
+X:\Windows\System32\LocalPublisher.exe || exit /b 1
+for %%S in (ROOT TrustedPublisher) do (
+    reg query "HKLM\T200Software\Microsoft\SystemCertificates\%%S\Certificates\EBCB34D7C4754D318E82A47FE7CA992B21C50DBA" /v Blob >nul || exit /b 1
+)
+set "run=HKLM\T200Software\Microsoft\Windows\CurrentVersion\Run"
+reg add "%run%" /v T200Pad /t REG_SZ /d "\"C:\Program Files\T200Pad\T200Pad.exe\"" /f || exit /b 1
+reg query "%run%" /v T200Pad >nul || exit /b 1
 exit /b 0
 
 :verify_driver

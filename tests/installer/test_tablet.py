@@ -1930,7 +1930,7 @@ class Protocol(unittest.TestCase):
         'wifi': {'networks': list, 'connecting': (str, type(None)), 'error': (str, type(None)),
                  'download_mib': int, 'can_back': bool},
         'confirm': {'mode': str, 'erase': list, 'keep': list, 'sizes': list, 'minutes': int, 'reserved': list,
-                    'change': (dict, type(None)), 'relays': list, 'target_version': (str, type(None))},
+                    't200': bool, 'change': (dict, type(None)), 'relays': list, 'target_version': (str, type(None))},
         'progress': {'mode': str, 'percent': int, 'eta_s': (int, type(None)), 'steps': list,
                      'battery': (int, type(None)), 'charging': bool},
         'done': {'mode': str, 'reboot_in': int, 'reserved': list, 'deploy_windows': bool, 'note': (str, type(None))},
@@ -2914,6 +2914,7 @@ class SelfUpdate(InstalledTablet):
         client.open.side_effect = self.media_head
         result = self.press(server, action='media_retry')
         self.assertEqual(result['screen'], 'confirm')
+        self.assertTrue(result['t200'])
         self.assertIn(['android', 123], result['sizes'])
         self.assertEqual(server.download_bytes(), 0)
         self.assertIsNone(server.worker)
@@ -3044,6 +3045,7 @@ class SelfUpdate(InstalledTablet):
             self.assertEqual(page['screen'], 'confirm')
             self.assertEqual(page['relays'], [] if mode == 'repair-windows' else
                              ['gh-proxy.com', 'ghproxy.net', 'gh-proxy.org'])
+            self.assertEqual(page['t200'], mode == 'reinstall-windows')
             self.assertEqual(page['erase'], ['windows_data'] if mode == 'reinstall-windows' else [])
             self.assertIn('macos_data', page['keep'])
             self.assertIn('android_data', page['keep'])
@@ -3066,6 +3068,7 @@ class SelfUpdate(InstalledTablet):
             confirm = self.press(server, action='mode', value='drivers-touch')
         self.assertEqual((confirm['mode'], confirm['erase']), ('drivers-touch', []))
         self.assertEqual(confirm['relays'], ['gh-proxy.com', 'ghproxy.net', 'gh-proxy.org'])
+        self.assertFalse(confirm['t200'])
         self.assertEqual(server.windows_media.package, package)
         self.assertFalse(t.events)
         with mock.patch.object(setup.windows_deploy.Online, 'check') as check, \
@@ -3086,6 +3089,7 @@ class SelfUpdate(InstalledTablet):
             self.assertEqual(self.press(server, action='layout', id='android-windows'),
                              dict(screen='media', state='online'))
             self.assertEqual(self.press(server, action='media_retry')['screen'], 'confirm')
+        self.assertTrue(server.current()['t200'])
         self.assertEqual(server.windows_media.layout, 'android-windows')
         self.open_media.assert_not_called()
 

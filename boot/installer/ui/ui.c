@@ -44,7 +44,7 @@ enum {
     S_SIZES, S_CHANGE, S_NO_WAY_BACK, S_GOES_ON, S_LINUX_LATER, S_MINUTES, S_SOURCE, S_SOURCE_AUTO, S_RELAYS_OK, S_RELAYS_RISK, S_HOLD,
     S_STARTING, S_INSTALLING, S_MOVING, S_UPDATING, S_RESTORING, S_ETA_MIN,
     S_CHANGE_NETWORK, S_CHANGE_SOURCE, S_STOPPING_DOWNLOAD,
-    S_ETA_LESS, S_CHARGER, S_DONE, S_DEPLOY, S_DEPLOY_NOTE, S_SERVICE, S_SERVICE_NOTE, S_DRIVERS_HINT, S_WIN_HINT, S_MOVED, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE,
+    S_ETA_LESS, S_CHARGER, S_DONE, S_DEPLOY, S_DEPLOY_NOTE, S_SERVICE, S_SERVICE_NOTE, S_DRIVERS_HINT, S_T200, S_WIN_HINT, S_MOVED, S_RESTORED, S_DONE_INSTALLER, S_INSTALLER_REBOOT_NOTE,
     S_INSTALLER_MENU_NOTE, S_REBOOT, S_REBOOT_ANDROID,
     S_REBOOT_MENU, S_REBOOT_IN, S_REBOOTING, S_UNMARKED, S_SLOT_B, S_CHECK_UPDATE, S_CHECKING, S_UP_TO_DATE, S_CHECK_ERR,
     S_ERR_TITLE, S_ERR_STEP, S_ERR_HELP_LOG, S_ERR_HELP, S_RETRY, S_POWEROFF, S_POWERING_OFF, S_HOST_BUSY_TITLE,
@@ -171,8 +171,10 @@ static const char *const STR[S_COUNT][2] = {
                          "Choose Windows at restart to finish. Windows selects which staged driver to load." },
     [S_DRIVERS_HINT] = { "从 WoA 正式版选择驱动，重启后离线添加到驱动库。T200 为测试签名，不改签名策略，不强制切换版本。",
                          "Select a WoA release package to stage offline at restart. T200 packages are test-signed. No policy change or forced version switch." },
-    [S_WIN_HINT] = { "修复仅重建 Windows 启动文件和 BCD。重装将清空 Windows 与恢复分区，下载简体中文 Windows 11 专业版 ARM64。中断后可重新选择重装以续传。",
-                     "Repair rebuilds Windows boot files and BCD. Reinstall erases Windows and recovery and downloads Windows 11 Pro ARM64 (Simplified Chinese). Select again to resume." },
+    [S_T200] = { "安装显卡 .225、触控 .209 和登录自启的 T200 配件。新 Windows 将把 T200 Local Driver Test 加入本机受信任根和受信任发布者，信任此证书签署的其他代码。",
+                 "GPU .225, touch .209 and T200Pad will be installed. T200Pad starts at sign-in. Adding T200 Local Driver Test to the PC’s Trusted Roots and Trusted Publishers also trusts other code it signs." },
+    [S_WIN_HINT] = { "修复仅重建引导。重装会清空 Windows 和恢复分区，下载简体中文 Windows 11 专业版 ARM64。中断后可续传。",
+                     "Repair rebuilds boot files. Reinstall erases Windows and recovery, then downloads Windows 11 Pro ARM64 in Chinese." },
     [S_DEPLOY] = { "已写入系统镜像", "System images written" },
     [S_DEPLOY_NOTE] = { "重启后进入 Windows 安装环境。请在每次重启时选择 Windows，直到完成首次设置。",
                         "Windows setup runs after restart. Choose Windows at each restart until setup finishes." },
@@ -1477,6 +1479,8 @@ static void build_confirm(const cJSON *m)
         text(card, T(S_LINUX_LATER), F44, C_MUTED, 1708);
     snprintf(a, sizeof a, T(S_MINUTES), (int)jnum(m, "minutes", 0));
     text(card, a, F44, C_MUTED, 0);
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "t200")))
+        text(card, T(S_T200), F44, C_AMBER, 1708);
     int ready = build_source(card, cJSON_GetObjectItemCaseSensitive(m, "relays"));
     box(card, 0, 0, 1, 60, -1, -1, 0, 0);
 

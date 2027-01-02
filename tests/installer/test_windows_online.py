@@ -99,8 +99,10 @@ class Online(unittest.TestCase):
         with mock.patch.object(source.urllib.request, 'urlopen', side_effect=TimeoutError):
             packages = source.driver_catalog()
             self.assertEqual(packages['drivers-standard']['sha'], source.STANDARD_SHA)
-            self.assertEqual(packages['drivers-touch']['tag'], 'v1.2.0')
-            self.assertEqual(packages, source.driver_catalog('v1.2.0'))
+            self.assertEqual(packages['drivers-touch']['tag'], 'v1.4.0')
+            self.assertEqual(packages['drivers-touch']['version'], '209')
+            self.assertEqual(packages['drivers-gpu']['version'], '225')
+            self.assertEqual(packages, source.driver_catalog('v1.4.0'))
             with self.assertRaises(TimeoutError):
                 source.driver_catalog('v1.3.0')
         with mock.patch.object(source.urllib.request, 'urlopen', return_value=io.BytesIO(b'not a release')):
@@ -116,7 +118,7 @@ class Online(unittest.TestCase):
         app.first_relay = app.relays[0]
         app.assembly_module = None
         module = app.assembly()
-        url = source.driver_url('v1.2.0', source.STANDARD)
+        url = source.driver_url(source.PINNED_TAG, source.STANDARD)
         good = b'driver contents'
         package = dict(url=url, sha=digest(good))
         attempts = []
@@ -173,6 +175,39 @@ class Online(unittest.TestCase):
         self.assertFalse((folder / '11_qcom_gpu').exists())
         with self.assertRaisesRegex(ValueError, 'version'):
             source.extract_drivers(path, self.root / 'bad', 'drivers-gpu', '225')
+
+    def test_t200_defaults_are_required_only_for_new_windows_systems(self):
+        archive = self.root / 'drivers.zip'
+        tools = ('T200Pad.exe', 'T200Power.exe', 'LocalPublisher.exe')
+
+        def bundle(gpu='225', touch='209', include=tools):
+            with zipfile.ZipFile(archive, 'w') as z:
+                base = 'Erhai-WoA-Drivers-Standard/'
+                for name, ver in [('11_qcom_gpu/qcom_gpu', gpu), ('03_erhai_touch/erhai_touch', touch)] + [
+                        (f'other{i}', '101') for i in range(19)]:
+                    z.writestr(base + 'Drivers/' + name + '.inf', 'DriverVer=12/26/2026,26.12.26.' + ver)
+                for name in include:
+                    z.writestr(base + 'T200Pad/' + name, b'MZ' + name.encode())
+
+        for mode in ('install', 'reinstall-windows'):
+            media = deploy.Online('android-windows', mode)
+            self.assertEqual(media.package['url'], source.driver_url('v1.4.0', 'Erhai-WoA-Drivers-Standard-225-209.zip'))
+            self.assertEqual(media.package['sha'], source.STANDARD_SHA)
+            bundle()
+            folder = self.root / mode
+            versions = source.extract_drivers(archive, folder / 'Drivers', mode)
+            self.assertEqual(len(versions), 21)
+            for name in tools:
+                self.assertEqual((folder / name).read_bytes(), b'MZ' + name.encode())
+            for i, bad in enumerate((dict(gpu='211'), dict(touch='207'), dict(include=tools[:2]))):
+                bundle(**bad)
+                with self.assertRaisesRegex(ValueError, 'T200'):
+                    source.extract_drivers(archive, folder / str(i) / 'Drivers', mode)
+        bundle(gpu='211', touch='207', include=())
+        folder = self.root / 'service'
+        versions = source.extract_drivers(archive, folder / 'Drivers', 'drivers-standard')
+        self.assertEqual(len(versions), 21)
+        self.assertEqual(list(folder.iterdir()), [folder / 'Drivers'])
 
     def test_maintenance_never_runs_the_clean_install_transaction(self):
         app = mock.Mock()

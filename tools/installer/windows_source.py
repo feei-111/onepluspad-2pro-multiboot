@@ -22,13 +22,14 @@ METALINK = 'https://os.uqitong.com/meta4/win11-26h2-arm64.meta4'
 CDN = 'software.download.prss.microsoft.com'
 FILENAME = 'Windows11_Client_arm64_zh-cn_26300_9457.iso'
 DRIVER_REPO = 'feei-111/onepluspad-2pro-woa'
-STANDARD = 'Erhai-WoA-Drivers-Standard-1226-1942.zip'
-STANDARD_SHA = 'fc85b90c9026b5240cfd953a800f5dec606b0e31e0d0790a349d9447da41fcb4'
+STANDARD = 'Erhai-WoA-Drivers-Standard-225-209.zip'
+STANDARD_SHA = 'c734675e1a8728faf2a64ecda443143be678f2af606af9dee99370415d149113'
 # The same stable assets shipped with the installer release. The catalog can be
 # unreachable even on networks where a user-selected GitHub mirror works.
-PINNED_TAG = 'v1.2.0'
-T200 = 'T200-Drivers-ARM64-GPU215-Touch209.zip'
-T200_SHA = 'ea8ec1b08f12172b8071eb630ee5a8544ef7e605a817883ec2ae4fa08213ab6a'
+PINNED_TAG = 'v1.4.0'
+T200 = 'T200-Drivers-ARM64-GPU225-Touch209.zip'
+T200_SHA = '164d00adce707c70864d9fdca4246fa8ec08a5d3f79864553d3bf4ef2a6df352'
+INSTALL_TOOLS = ('T200Pad.exe', 'T200Power.exe', 'LocalPublisher.exe')
 DRIVERS = ('drivers-standard', 'drivers-gpu', 'drivers-touch')
 SERVICE = ('repair-windows', *DRIVERS)
 MAINTENANCE = ('reinstall-windows', *SERVICE)
@@ -183,6 +184,12 @@ def extract_drivers(archive, folder, mode, version=None):
     selected = {'drivers-gpu': '11_qcom_gpu', 'drivers-touch': '03_erhai_touch'}.get(mode)
     prefix = ('T200-Drivers' if selected else 'Erhai-WoA-Drivers-Standard') + '/Drivers/'
     with zipfile.ZipFile(archive) as drivers:
+        if mode in ('install', 'reinstall-windows'):
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            for name in INSTALL_TOOLS:
+                member = 'Erhai-WoA-Drivers-Standard/T200Pad/' + name
+                need(member in drivers.namelist() and drivers.getinfo(member).file_size, 'Missing T200 component: ' + name)
+                (folder.parent / name).write_bytes(drivers.read(member))
         for entry in drivers.infolist():
             if entry.is_dir() or not entry.filename.startswith(prefix):
                 continue
@@ -204,6 +211,9 @@ def extract_drivers(archive, folder, mode, version=None):
     if selected:
         expected = 'qcom_gpu.inf' if mode == 'drivers-gpu' else 'erhai_touch.inf'
         need(versions[0][0] == expected and versions[0][1].split('.')[-1] == version, 'Unexpected T200 version')
+    elif mode in ('install', 'reinstall-windows'):
+        need(('qcom_gpu.inf', '26.12.26.225') in versions and ('erhai_touch.inf', '26.12.26.209') in versions,
+             'Unexpected T200 install drivers')
     return versions
 
 

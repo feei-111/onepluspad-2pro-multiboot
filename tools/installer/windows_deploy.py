@@ -31,13 +31,15 @@ def media(layout):
         return Online(layout)
 
 
-def build_wim(folder, image, mode, versions):
+def build_wim(folder, image, mode, versions, binder):
     """A driver job carries only its selected INF directories inside WinRE."""
     additions = ['bind.exe', 'winpeshl.ini', 'startnet.cmd']
-    shutil.copyfile(woa.ROOT / 'bind.exe', folder / 'bind.exe')
+    shutil.copyfile(binder, folder / 'bind.exe')
     (folder / 'winpeshl.ini').write_bytes(
         b'[LaunchApps]\r\n%SYSTEMROOT%\\System32\\cmd.exe, /d /k %SYSTEMROOT%\\System32\\startnet.cmd\r\n')
     task = 'drivers' if mode in source.DRIVERS else 'repair' if mode == 'repair-windows' else 'install'
+    if task == 'install':
+        additions.extend(source.INSTALL_TOOLS)
     script = (ROOT / 'finish.cmd').read_text().replace('set "task=install"', f'set "task={task}"')
     (folder / 'startnet.cmd').write_bytes(script.replace('\n', '\r\n').encode('ascii'))
     commands = [f'add {name} /Windows/System32/{name}' for name in additions]
@@ -199,7 +201,8 @@ class Online:
         self.layout = layout
         self.mode = mode
         need(mode not in source.DRIVERS or package, 'Select a WoA package first')
-        self.package = package or dict(url=source.driver_url(source.PINNED_TAG, source.STANDARD), sha=source.STANDARD_SHA)
+        self.package = package if mode in source.DRIVERS else dict(
+            url=source.driver_url(source.PINNED_TAG, source.STANDARD), sha=source.STANDARD_SHA)
 
     def check_source(self):
         source.check_source(self)
@@ -266,7 +269,7 @@ class Online:
             self.ms.download('winre', image, lambda n, total: app.events.transferred('download', n, total))
         if self.mode != 'install' or 'macos' not in WINDOWS_LAYOUTS[self.layout]:
             app.events.step('assemble')
-        build_wim(folder, image, self.mode, self.versions)
+        build_wim(folder, image, self.mode, self.versions, woa.ROOT / 'bind.exe')
         app.unchanged(table)
         if self.mode != 'install':
             app.events.step('boot')
